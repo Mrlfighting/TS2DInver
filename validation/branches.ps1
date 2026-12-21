@@ -38,14 +38,14 @@ try {
                         & $exe > iag.log
                         if($LASTEXITCODE){throw "$case iag failed $LASTEXITCODE"}
                         $rms=Get-Content output/RMS.txt
-                        if($rms.Count -ne 17 -or ($rms -match 'NaN|Inf')){throw "$case invalid RMS"}
+                        if($rms.Count -ne 32 -or ($rms -match 'NaN|Inf')){throw "$case invalid RMS"}
                         $count=if($mode -eq 'TEM'){8}else{4}
-                        for($k=1;$k -le 15;$k++){
+                        for($k=1;$k -le 30;$k++){
                             $response=Get-Content "$k/r0_fwd.txt"
                             if($response.Count -ne 1+$count -or ($response -match 'NaN|Inf')){throw "$case invalid response at $k"}
                             if(!(Test-Path "$k/output_resistivity.vtk") -or (Select-String -Path "$k/output_resistivity.vtk" -Pattern '\b(nan|inf)\b' -Quiet)){throw "$case invalid model at $k"}
                         }
-                        [pscustomobject]@{caseName=$case; observed=$observed; cycles=15; finalRMS=($rms[-1].Trim() -split '\s+')[-1]}
+                        [pscustomobject]@{caseName=$case; observed=$observed; cycles=30; finalRMS=($rms[-1].Trim() -split '\s+')[-1]}
                     } finally { Pop-Location }
                 }
             }

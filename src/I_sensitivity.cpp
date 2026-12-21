@@ -661,7 +661,7 @@ void Jacobian_TEM(int iter_time, double& lmd, f90::R& sensitivity_TEM) {
                 attribute1=INV_node_attribute(INV_element_node(k,1));
                 attribute2=INV_node_attribute(INV_element_node(k,2));
                 attribute3=INV_node_attribute(INV_element_node(k,3));
-                if(res<double(1.0e+10f)  &&  center_x>-1000  &&  center_x<1000  &&  center_y>-1000) {
+                if(res<double(1.0e+10f)  &&  center_x>-1100  &&  center_x<1100  &&  center_y>-1500) {
                     for(kk=1; kk<=max_num_FWD; ++kk) {
                         element=INV_FWD_element(k,kk);
                         if(element!=0) {

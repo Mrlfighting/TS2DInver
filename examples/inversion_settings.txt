@@ -2,7 +2,7 @@
 # Please choice method...(MT) or (RMT)
 MT
 #inversion mode(TE TM or TEM)
-TE
+TEM
 #resistivity inversion(0) resistivity&phase inversion(1)
 1
 # Synthetic data inversion(0) observation data inversion(1)

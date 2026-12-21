@@ -25,7 +25,7 @@ static void check(bool ok,const char* name) { if(!ok) throw std::runtime_error(n
 static void near(Z a,Z b,const char* name) {check(std::abs(a-b)<=1e-13*(1+std::abs(b)),name);}
 int main() try {
     set_lp64();
-    check(xmin==-600 && xmax==600 && ymin==-500,"Word constants");
+    check(xmin==-1000 && xmax==1000 && ymin==-1000,"constant.f90 bounds");
     R xy(3,2);
     xy(2,1)=1;xy(3,2)=1;
     check(xy.data()[1]==1 && xy.data()[5]==1 && xy.data()[2]==0,"column-major");

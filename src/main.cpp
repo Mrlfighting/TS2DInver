@@ -47,7 +47,7 @@ int main() try {
     set_lp64();
     time_begain=cpu_time();
     iter_time=0;
-    iter_max=15; // Word 27
+    iter_max=30; // main.f90:28
     lmd=10.0;
     inversion_preprocess();
     while(iter_time<iter_max) {
@@ -74,7 +74,7 @@ int main() try {
             sensitivity_TEM.release();
         }
         if(lmd>double(0.01f)) {
-            lmd=lmd*0.5; // Word 58
+            lmd=lmd*double(0.7f); // main.f90:58, default REAL
         }
         for(i=1; i<=INV_number_element; ++i) {
             if(std::pow(10.0,delta_m(i))>1.5) {

@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>均匀半空间 | MT 正演误差</title>
+<style>
+body{font:16px/1.65 "Microsoft YaHei",sans-serif;color:#172f45;background:#f5f7f9;margin:auto;padding:24px;max-width:1100px}
+h1{font-size:27px;margin:6px 0}h2{font-size:18px;margin:0 0 8px}
+p{margin:8px 0 14px}small{color:#435f70}select{font:inherit;padding:4px 9px;border-radius:5px;border:1px solid #b0c3d1;color:inherit}
+section{background:#fff;padding:18px;border:1px solid #e0e5ee;border-radius:12px;margin:12px 0;overflow:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:14px}
+.te{color:#006e8e}.tm{color:#bc4a18}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{white-space:nowrap;text-align:right;padding:6px 10px;border-bottom:1px solid #e3ebf3}
+th{background:#ecf2f6}td:first-child,th:first-child{text-align:left}
+svg{width:100%}a{color:#005f84}circle{cursor:pointer}circle:hover{stroke:#202a35;stroke-width:2}
+</style>
+<small>MT　/　TEM 联合模式　·　29 个频率 × 21 个测点 × 2 个极化</small>
+<h1>均匀半空间正演与一维解析解</h1>
+<p>地下电阻率 <select id="rho" aria-label="地下电阻率"><option>100</option><option>10</option><option>1000</option></select> Ω·m　　相位解析值 45°　　<b class="te">● TE</b>　<b class="tm">● TM</b></p>
+<section><h2>各频率下 21 个测点的最大绝对误差</h2>
+<div class="grid"><div>视电阻率相对误差（%）<div id="plotR"></div></div><div>相位差（°）<div id="plotP"></div></div></div>
+<small>横轴为频率（Hz，对数刻度）。圆点对应实际计算频率，连线仅帮助阅读。点选圆点可查看下方测点数据。</small></section>
+<section><h2>全频段统计</h2><table><thead><tr><th>模式</th><th>平均绝对误差</th><th>95% 分位</th><th>最大绝对误差</th><th>最大值所在频率</th><th>测点 x</th></tr></thead><tbody id="summary"></tbody></table></section>
+<section><h2>逐点核对　<select id="freq" aria-label="频率"></select> Hz</h2>
+<p>表中保留误差的正负号，正值表示计算值高于解析值。</p>
+<table><thead><tr><th>x (m)</th><th class="te">TE ρₐ (Ω·m)</th><th>误差 (%)</th><th>相位 (°)</th><th>相位差 (°)</th><th class="tm">TM ρₐ (Ω·m)</th><th>误差 (%)</th><th>相位 (°)</th><th>相位差 (°)</th></tr></thead><tbody id="points"></tbody></table></section>
+<p>原网格，关闭位移电流与噪声。仅验证正演。<a href="points.csv">逐点 CSV</a>　<a href="frequency.csv">逐频 CSV</a>　<a href="summary.csv">汇总 CSV</a></p>
+<script>
+const data=__POINTS__;
+const el=id=>document.getElementById(id), r=el('rho'), f=el('freq');
+const modes=['TE','TM'],colors=['#006e8e','#bc4a18'];
+const hz=[...new Set(data.map(d=>d[2]))];
+f.innerHTML=hz.map(h=>'<option>'+h+'</option>').join(''); f.value='10000';
+const row=a=>'<tr>'+a.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
+const fmt=x=>x.toFixed(4);
+function render(){
+ const obs=data.filter(d=>d[0]===+r.value);
+ let summary='';
+ for(const t of [4,5]){
+ const err=d=>Math.abs(t===4?100*(d[4]-d[0])/d[0]:d[5]-45);
+ const X=h=>48+Math.log10(h)*99, scale=t===4?3:.6,Y=v=>212-v*192/scale;
+ let svg='<svg viewBox="0 0 484 245" font-size="12" fill="#425971">';
+ for(let j=0;j<=6;j++){let v=j*scale/6,y=Y(v);svg+='<path stroke="#dae4ed" d="M48 '+y+'h396"/><text x="39" y="'+(y+4)+'" text-anchor="end">'+v.toFixed(1)+'</text>'}
+ for(const h of [1,10,100,1000,10000])svg+='<text x="'+X(h)+'" y="233" text-anchor="middle">'+h+'</text>';
+ svg+='<path stroke="#9baebb" stroke-dasharray="3 3" d="M'+X(+f.value)+' 20v192"/>';
+ modes.forEach((m,i)=>{
+ const a=obs.filter(d=>d[1]===m).sort((a,b)=>err(a)-err(b)),w=a[a.length-1],unit=t===4?'%':'°';
+ summary+=row(['<b class="'+m.toLowerCase()+'">'+m+'</b> '+(t===4?'视电阻率':'相位'),fmt(a.reduce((s,d)=>s+err(d),0)/a.length)+unit,fmt(err(a[Math.ceil(.95*a.length)-1]))+unit,fmt(err(w))+unit,w[2]+' Hz',w[3]+' m']);
+ const peaks=hz.map(h=>a.filter(d=>d[2]===h).pop());
+ svg+='<polyline fill="none" stroke="'+colors[i]+'" stroke-width="2" points="'+peaks.map(d=>X(d[2])+','+Y(err(d))).join(' ')+'"/>';
+ for(let d of peaks)svg+='<circle data-f="'+d[2]+'" fill="'+colors[i]+'" cx="'+X(d[2])+'" cy="'+Y(err(d))+'" r="3.3"><title>'+m+' · '+d[2]+' Hz · x = '+d[3]+' m · '+fmt(err(d))+unit+'</title></circle>';
+ });
+ el(t===4?'plotR':'plotP').innerHTML=svg+'</svg>';
+ }
+ el('summary').innerHTML=summary;
+ const station=obs.filter(d=>d[2]===+f.value);
+ const cells=d=>[fmt(d[4]),fmt(100*(d[4]-d[0])/d[0]),fmt(d[5]),fmt(d[5]-45)];
+ el('points').innerHTML=station.filter(d=>d[1]==='TE').map(d=>row([d[3],...cells(d),...cells(station.find(v=>v[1]==='TM'&&v[3]===d[3]))])).join('');
+}
+document.addEventListener('click',e=>{if(e.target.dataset.f){f.value=e.target.dataset.f;render()}});
+r.onchange=f.onchange=render;render();
+</script></html>

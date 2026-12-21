@@ -35,7 +35,7 @@ static std::vector<double> history(const fs::path& root) {
     for(auto s:{"The","initial","RMS","is"})expect(f,s);
     std::vector<double> rms{number(f)};
     expect(f,"Iterations");expect(f,"RMS");
-    for(int i=1;i<=15;i++){
+    for(int i=1;i<=30;i++){
         require(number(f)==i,"RMS iteration mismatch");
         rms.push_back(number(f));
     }
@@ -97,7 +97,7 @@ static void check_run(const fs::path& root) {
     require(m>0,"empty mesh");
     double max_error=0;
     bool reproducible=!(real&&noise);
-    for(int k=1;k<=15;k++){
+    for(int k=1;k<=30;k++){
         auto dir=root/std::to_string(k);
         auto response=open_file(dir/"r0_fwd.txt");
         expect(response,"number");
@@ -127,8 +127,8 @@ static void check_run(const fs::path& root) {
         for(auto name:{"x_INV_model.dat","y_INV_model.dat","color_INV_res.dat","time-iter.txt"})
             require(fs::exists(dir/name),"Missing "+std::string(name));
     }
-    std::cout<<"# mode="<<mode<<" cells="<<m<<" observations="<<n<<" iterations=15\n"
-             <<"# initial_rho="<<p[0]<<" lambda_1="<<p[1]<<" RMS_0="<<rms.front()<<" RMS_15="<<rms.back()<<'\n';
+    std::cout<<"# mode="<<mode<<" cells="<<m<<" observations="<<n<<" iterations=30\n"
+             <<"# initial_rho="<<p[0]<<" lambda_1="<<p[1]<<" RMS_0="<<rms.front()<<" RMS_30="<<rms.back()<<'\n';
     if(reproducible)
         std::cout<<"# initial_rho_abs_diff="<<std::abs(sum/n-p[0])<<" max_reconstructed_RMS_abs_diff="<<max_error<<'\n';
     else std::cout<<"# Observed data with random noise: post-noise observations unavailable\n";
@@ -173,7 +173,7 @@ static void compare(const fs::path& root,const fs::path& ref){
     compare_file(fs::exists(root/"input/r0_obs.txt")?"input/r0_obs.txt":"input/observed_data.txt");
     for(auto file:{"x_FWD_model.dat","y_FWD_model.dat","color_FWD_model.dat"})compare_file("input/"+std::string(file));
     compare_file("output/RMS.txt");
-    for(int i=1;i<=15;i++)
+    for(int i=1;i<=30;i++)
         for(auto file:{"r0_fwd.txt","x_INV_model.dat","y_INV_model.dat","color_INV_res.dat","output_resistivity.vtk"})
             compare_file(std::to_string(i)+"/"+file);
 }
