@@ -1,0 +1,1 @@
+ initial model resistivity 9.97906713255434

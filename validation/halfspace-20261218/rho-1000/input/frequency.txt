@@ -1,0 +1,7 @@
+#this file contains number_of_frequent and frequent
+#number_of_frequent
+29
+#frequent 
+ 1 2 3 5 7 10 15 20 25 30 35 40 45 50 55 60 65 70 80 90 100 120 150 200 300 500 1000 5000 10000
+#displacement_current
+0

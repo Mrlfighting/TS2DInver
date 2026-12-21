@@ -15,7 +15,7 @@ Set-Location 'E:\TS2DInver\examples'
 .\run.bat
 ```
 
-[新版配置](examples/inversion_settings.txt) 第 3 行是 MT，第 5 行是 TEM，表示 TE 与 TM 联合反演。第 7、9、11 行依次是 1、0、0，表示视电阻率与相位联合、合成数据、不加噪声。位移电流在 [frequency.txt](examples/frequency.txt) 中关闭。低阻块几何、介质属性、加密要求分别保存在 lowblock.poly、model_attribute.poly、model_refinement.poly。参数文件中的注释行及行序会影响读取。Word 版仍可通过 [旧版入口](versions/Word-15/examples/run.bat) 运行，默认 TE。
+[新版配置](examples/inversion_settings.txt) 第 3 行是 MT，第 5 行是 TEM，表示 TE 与 TM 联合反演。第 7、9、11 行依次是 1、0、0，表示视电阻率与相位联合、合成数据、不加噪声。位移电流在 [frequency.txt](examples/frequency.txt) 中关闭。低阻块几何、介质属性、加密要求分别保存在 lowblock.poly、model_attribute.poly、model_refinement.poly。参数文件中的注释行及行序会影响读取。
 
 ## 2. 什么时候能取第 10、13、14 轮的结果
 

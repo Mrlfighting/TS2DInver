@@ -1,0 +1,2 @@
+ initial model resistivity 88.5946052223823
+ initial lmd is 26.6221107369532

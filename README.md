@@ -1,63 +1,49 @@
-# 二维 MT / RMT 反演 · Windows x64
+# TS2DInver · Windows x64
 
-## 运行已有程序
+当前为 C++17 迁移版，默认算例 lowblock，MT、TEM、合成数据、视电阻率与相位联合反演、无噪声、关闭位移电流。程序上限为 30 轮，λ 衰减乘 0.7。保留的历史基准止于第 14 轮。
 
-打开 [examples](examples)，双击 [run.bat](examples/run.bat)。保留该目录中的 EXE、DLL、模型及参数文件。运行时无需 Linux、WSL、Intel Fortran、Python、Anaconda 或 C++ 编译器。
+## 运行与查看
 
-默认模型是 `lowblock.poly`。批处理每次新建 `examples/run_数字_数字`，只复制本次输入，在该工作副本中先运行 `mesh.exe`，再运行 `iag.exe`。最后一行会显示结果位置。批处理无参数双击时会等待按键再关闭。若改用其他模型，可在 examples 的 PowerShell 窗口运行 `.\run.bat 模型文件名`，例如 `.\run.bat lowblock`。传入同目录中的模型基名，不含空格。模型名及路径请避免命令行特殊字符。
+双击 [examples/run.bat](examples/run.bat)。每次在 examples 下创建独立的 run_数字_数字 目录，依次启动 mesh.exe 与 iag.exe。Triangle 和所需运行库随本地程序提供。直接使用程序无需 Python、Linux、Intel Fortran 或编译器。
 
-**不要在存放其他材料的目录中直接运行 iag.exe。** 原主流程按扩展名将当前目录内的输入和结果移入子目录，并对部分文件采用追加写入。需要手动分步运行时，先建立空工作副本，复制所需输入，在该副本内用完整路径启动 mesh.exe 并输入模型基名，完成后再启动 iag.exe。网格程序从自身所在目录调用 triangle.exe。
+- 完成后查看运行目录中的 output/RMS.txt，运行中查看 RMS.txt。
+- 每轮的编号目录包含 output_resistivity.vtk 和 r0_fwd.txt。用 ParaView 打开 VTK，或按 [运行及绘图说明](TEM运行与查看反演结果.md) 使用 MATLAB。
+- 原程序会按扩展名整理工作目录中的文件。请使用 run.bat 建立独立目录，避免直接在工程目录执行 iag.exe。
+- 大型反演耗时且内存占用高。查看以下历史结果无需启动计算。
 
-大网格计算会长时间占用 CPU 和内存。默认算例有 17,764 个反演单元，单个稠密模型矩阵约 2.35 GiB，Cm 与方程矩阵同时存在，另有灵敏度和工作区。一次运行一个大型算例。调用 MKL 求解期间控制台可能暂时没有输出，以编号目录中的响应文件和 RMS.txt 判断进度。时间文件记录进程 CPU 累计时间，多线程时可能大于实际等待时间。
+## 保留的验证结果
 
-## 输入与输出
+| 内容 | 直接查看 | 复现脚本 |
+|---|---|---|
+| 均匀半空间，10、100、1000 Ω·m | [交互图](validation/halfspace-20261218/index.html) · [精度报告](validation/halfspace-20261218/均匀半空间验证.md) | [halfspace.ps1](validation/halfspace.ps1) |
+| 两层、三层及均匀半空间网格加密 | [说明](validation/layered/README.md) · [误差汇总](validation/layered/grid-summary.csv) · [逐点值](validation/layered/grid-all/grid.csv) | [layered.ps1](validation/layered.ps1) |
+| lowblock TEM 第 1～14 轮 | [原版与 C++ 对比](validation/TEM-14-20261218/iteration-comparison.csv) · [第 10 轮](validation/TEM-14-20261218/view/10/inversion.png) · [第 13 轮](validation/TEM-14-20261218/view/13/inversion.png) · [第 14 轮](validation/TEM-14-20261218/view/14/inversion.png) | [lowblock.ps1](validation/lowblock.ps1) |
 
-| 文件 | 约定 |
-|---|---|
-| lowblock.poly | Triangle 的几何模型，地表测点标记 99，配套差分点标记 999 |
-| model_refinement.poly | 区域细化参数，保留区域顺序 |
-| model_attribute.poly | 区域编号、电阻率、介电参数、磁导参数 |
-| frequency.txt | 频率数量、频率列表、位移电流开关 0 或 1 |
-| inversion_settings.txt | 按原行序读取 MT/RMT、TE/TM/TEM、是否含相位、数据来源及噪声模式 |
-| observed_data.txt | 选择实测输入时提供，首行仅为记录数，后续每行视电阻率或视电阻率和相位（度） |
+以下是日后手动复现用的命令，在工程根目录用 PowerShell 执行。每个脚本单独使用，不会随构建或打开报告自动执行。
 
-保留原参数文件的注释行及行序。解析器按原 READ 顺序跳过对应记录，缺行会影响读取。TEM 为 TE 和 TM 联合反演，先全部 TE 再全部 TM，各块按频率优先、测点次之排列。记录数为频率数乘测点数，TEM 再乘 2。含相位时同一行增加相位列，记录数不翻倍。合成输出 `r0_obs.txt` 的首行带 number 标签，不能将其不加处理地当成实测输入。
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\halfspace.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\layered.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\lowblock.ps1 -RunDirectory .\validation\TEM-14-20261218
+~~~
 
-默认配置为 MT、TEM、含相位、合成观测、无噪声、关闭位移电流。29 个频率、21 个测点，TE 和 TM 各 609 条，共 1,218 条观测。配置末尾的 Bostick 选项在原读取过程中没有被读取，本版保持原行为。均匀初始模型取观测视电阻率的算术平均值，并保留原高阻阈值条件。
+半空间脚本复用基准网格，按原脚本在合成响应写完后结束自己启动的求解进程。层状脚本读取已保留的界面网格，在 MT 模式下比较一维解析解。两项均写入带时间戳的新目录。
 
-- `input/` 存放输入、正反演网格、建模 DAT 和合成观测（如适用）。
-- `1/` 至 `30/` 存放各轮的 `r0_fwd.txt`、`output_resistivity.vtk`、三个反演 DAT 和 `time-iter.txt`。第一轮目录还包含两份网格 VTK。
-- `output/RMS.txt` 和 `output/time.txt` 存放完成后的 RMS 历史、初始电阻率、初始 λ 和 CPU 时间。运行期间它们在工作副本根目录。
-- [DrawRes.m](DrawRes.m) 为原脚本。如使用 MATLAB，将 input 下三个正演 DAT 和选定轮次的三个反演 DAT 放在同一个单独绘图目录运行脚本。该脚本不参与反演。
+lowblock 脚本只读取已有结果。将最后一行的路径替换为新生成的 examples 下的运行目录即可比较新旧结果。脚本要求默认输入、相同网格和至少 14 轮完整输出，复核各轮 RMS，输出相对历史 C++ 地下模型的逐单元相对 L₂，以及与归档 C++ 和 Fortran 的 RMS 差。以归档自身为输入时，模型列是自对照。原版与 C++ 的历史模型差异见 iteration-comparison.csv。
 
-## 算法版本
+## 构建和版本
 
-主工程采用方案 B，与 [本次运行的 Fortran 源码](E:/2DMTRMT_inversion/src) 对齐。保留 30 轮上限。首轮 Jacobian 最大奇异值覆盖 λ 初值 10，每轮求解后若 λ 大于原默认实数 0.01，则乘原默认实数 0.7。绘图范围为 −1000 < x < 1000 且 y > −1000。TEM 灵敏度独立使用 −1100 < x < 1100 且 y > −1500。程序按原流程输出各轮，不根据 RMS 自动选轮。
+[函数迁移对照表](函数迁移对照表.md) · [CMake](CMakeLists.txt) · [运行依赖与许可](examples/licenses)
 
-[Word 版目录](versions/Word-15) 保留 15 轮源码、原程序、输入和工具链。使用 [Word 版 run.bat](versions/Word-15/examples/run.bat) 运行该版。[迁移对照表](versions/Word-15/函数迁移对照表.md)、[旧版精度验证报告](versions/Word-15/精度验证报告.md) 和 [三方复核](versions/Word-15/三方复核与原版精度对比.md) 均记录调整前的 Word 版。
+本机双击 build.cmd 可重新编译。构建使用 x86_64 MinGW-w64、CMake、Ninja、oneMKL LP64 头文件与 DLL，保留原有浮点编译选项。构建过程不会自动运行验证。运行时优先使用随程序提供的 examples 内 DLL。编译器不随便携包分发。
 
-## 重新构建
+本地 Git 主分支为 main。word-15、f90-30 为整理前的历史源码和脚本标签，clean-v1 为本次交付基线。查看差异可在工程根目录执行以下命令。
 
-仅开发和重新编译时需要工具链。本机工程根目录下运行 `.\build.cmd`。不要在正在运行求解程序时重新链接相同的 EXE。
+~~~powershell
+git status
+git log --oneline --decorate
+git diff word-15 f90-30 -- src
+git diff f90-30 clean-v1 -- src contrib
+~~~
 
-- `.tools/mingw64` 使用 WinLibs GCC 14.2.0、x86_64-w64-mingw32、UCRT、POSIX 线程、配套 CMake 和 Ninja。脚本只在当前进程内设 PATH，未替换原 32 位 MinGW。
-- MKL LP64 使用 Intel 2023.1 Windows x64 运行库。默认构建时从 `D:/SoftwareInstallation/Anaconda/Library/bin` 复制，运行时从 EXE 同目录加载。头文件从工程内的 mkl-include 2023.1.0 读取。其他机器构建时可传入 `-DMKL_INCLUDE_DIR=...` 和 `-DMKL_RUNTIME_DIR=...`。迁移构建目录时重新配置 CMake 缓存。
-- CMake 在 build 内生成适配 Windows LLP64 的 Triangle 编译副本，保持指针标签和地址对齐使用的无符号整数为 64 位。原始 C 文件不改。编译使用 NO_TIMER、ANSI_DECLARATORS，原两组剖分开关不变。
-- 第三方声明见 [licenses](examples/licenses) 和 [Triangle 原文件](contrib/triangle/triangle.c)。本工程供本机使用，分发前核对各组件条款。
-- [原输入与源码哈希](validation/source-files.csv) 和 [方案 B 二进制哈希](validation/windows-binaries-f90.csv) 记录本轮测试所用版本。重新编译后 EXE 哈希可能变化。
-
-## 验证
-
-[方案 B 两轮对比](validation/F90-TEM-20261218) 使用原版 TEM 输入，仅作短程核对。新版默认输入已与原 TEM 算例对齐。详见 [运行与查看反演结果](TEM运行与查看反演结果.md)。`validation/lowblock` 为 Word 版 15 轮历史结果，保留原版比较器的用法如下。
-
-```powershell
-.\versions\Word-15\examples\check_results.exe .\validation\lowblock
-```
-
-方案 B 的完整结果比较器要求两个目录都含 input、1 至 30 及 output。仅在已有完整且同配置的结果时使用。将示例的新结果路径改为实际路径。
-
-```powershell
-.\examples\check_results.exe "D:\新版完整TEM结果" "E:\2DMTRMT_inversion\examples"
-```
-
-程序检查网格整数编号、文件结构、有限性及轮次，并报告逐文件最大绝对误差、最大非零参考相对误差、零参考差异数和相对二范数。比较器不设跨版本验收阈值。
+Git 记录源码、输入、构建配置、三组验证结果和脚本。可执行程序、DLL、编译工具、构建缓存、便携压缩包和新运行目录留在 Git 之外。单独克隆仓库时需要恢复本机工具和依赖，再运行 build.cmd。可从便携包复制 .tools/mkl-include 和 examples 的 DLL，或用 CMake 参数 MKL_INCLUDE_DIR、MKL_RUNTIME_DIR 指向同版本开发目录和运行库。可用 TS2D_TOOLS 指向含 mingw64、cmake、ninja 的原工具目录，或将相应命令加入 PATH。

@@ -1,0 +1,1 @@
+ After this iteration,Time of operation was 8205.265625  seconds

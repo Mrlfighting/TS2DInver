@@ -1,0 +1,8 @@
+{ colorbar ( 192 )
+ 'layer'
+
+ DrawRes ( 33 )
+h=colorbar('YLim',[0.5 3.5],'location','EastOutside','layer','bottom','FontName','Times New Roman','FontSize',30);
+  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+} 
+ERROR: MATLAB error Exit Status: 0x00000001

@@ -1,0 +1,1 @@
+ Time of grid mapping was 27.890625  seconds

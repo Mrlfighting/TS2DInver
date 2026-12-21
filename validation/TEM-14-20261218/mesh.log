@@ -1,0 +1,53 @@
+Please input model filename:
+Opening lowblock.poly.
+Constructing Delaunay triangulation by divide-and-conquer method.
+Recovering segments in Delaunay triangulation.
+Removing unwanted triangles.
+Spreading regional attributes and area constraints.
+Adding Steiner points to enforce quality.
+
+Writing lowblock.1.node.
+Writing lowblock.1.ele.
+Writing lowblock.1.poly.
+Writing lowblock.1.edge.
+Writing lowblock.1.neigh.
+
+Statistics:
+
+  Input vertices: 98
+  Input segments: 16
+  Input holes: 0
+
+  Mesh vertices: 8947
+  Mesh triangles: 17764
+  Mesh edges: 26710
+  Mesh exterior boundary edges: 128
+  Mesh interior boundary edges: 631
+  Mesh subsegments (constrained edges): 759
+
+Opening lowblock.1.poly.
+Opening lowblock.1.node.
+Opening lowblock.1.ele.
+Opening lowblock.1.area.
+Reconstructing mesh.
+Adding Steiner points to enforce quality.
+
+Writing lowblock.2.node.
+Writing lowblock.2.ele.
+Writing lowblock.2.poly.
+Writing lowblock.2.edge.
+
+Statistics:
+
+  Input vertices: 8947
+  Input triangles: 17764
+  Input segments: 26710
+
+  Mesh vertices: 31997
+  Mesh triangles: 63864
+  Mesh edges: 95860
+  Mesh exterior boundary edges: 128
+  Mesh interior boundary edges: 47021
+  Mesh subsegments (constrained edges): 47149
+
+ Time of mesh generation was 0.4375 seconds

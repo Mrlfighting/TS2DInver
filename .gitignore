@@ -1,0 +1,22 @@
+# Local Windows toolchain, generated files and solver runs
+/.tools/
+/build/
+/build-*/
+/out/
+/.vs/
+/.vscode/
+/.local-archive/
+*.exe
+*.dll
+*.obj
+*.pdb
+*.a
+*.zip
+*.7z
+/examples/run_*/
+/validation/halfspace-*-*/
+/validation/layered/run_*/
+/validation/lowblock-check_*/
+*.tmp
+Thumbs.db
+.DS_Store

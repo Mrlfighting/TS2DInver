@@ -1,0 +1,18 @@
+# Preserve historical inputs and archived data exactly on checkout.
+* -text
+*.cpp diff
+*.h diff
+*.c diff
+*.js diff
+*.ps1 diff
+*.cmd diff
+*.bat diff
+*.m diff
+*.md diff
+*.png binary
+*.vtk -diff
+*.node -diff
+*.ele -diff
+*.neigh -diff
+*.dat -diff
+*.csv -diff
