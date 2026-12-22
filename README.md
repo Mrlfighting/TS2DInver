@@ -1,5 +1,35 @@
 # TS2DInver · Windows x64
 
+## 桌面版试用（第一阶段）
+
+双击 [start-gui.cmd](start-gui.cmd) 或直接打开 `out\desktop\TS2DInver.exe`。桌面版读取 [lowblock](examples/models/lowblock) 的平地矩形模型及其 21 个测点、29 个频率，使用 MT、TE + TM，关闭位移电流。保留原目录结构，计算仍由 `examples` 下的程序执行。
+
+1. 在左栏编辑背景和异常体电阻率、水平中心、宽度、顶深和厚度。界面深度向下为正，写入文件时自动换为地下负高程。切换页面或修改参数不会启动计算。
+2. 可直接点 **开始正演**，也可先点 **生成模型** 或 **剖分网格**。后两项完成各自任务即停。同一窗口中输入未改变时，正演可复用已有剖分。网格页可切换正演和反演网格。滚轮缩放、拖动平移，双击回到测区。
+3. 在正演曲线页选择测点，沿横轴移动鼠标读取同频的 TE、TM 视电阻率和相位。改参数后，旧图仍标注原模型，重新计算成功后才更新。正演期间可停止任务，第一阶段尚未支持托盘后台运行。
+4. **运行目录** 打开最近一次任务的 `out/jobs/时间-编号/`。其中 `input/` 存放输入快照，`case/` 存放生成和计算文件，`case/output/forward.csv` 为完整正演结果。出错时查看 `run.log`。重新打开程序会从默认模板开始。
+
+本阶段界面没有反演入口。下方命令行的完整反演仍可单独使用。
+
+### 在另一台电脑构建桌面版
+
+先按下方说明用 `build.cmd` 准备原有计算程序。另行配置 Qt 6.8.3 MinGW x64 的 qtbase 以及 Qt 配套的 MinGW 13.1.0 64 位工具链，双击 [build-gui.cmd](build-gui.cmd)。Qt 和求解器分别编译，避免将原求解器的 UCRT 工具链与 Qt 的 MSVCRT 库混用。构建脚本默认在 `.tools\6.8.3\mingw_64` 和 `.tools\Tools\mingw1310_64` 查找，可按实际安装路径指定。无需修改系统 PATH。
+
+```powershell
+$env:TS2D_QT = 'C:\Qt\6.8.3\mingw_64'
+$env:TS2D_QT_MINGW = 'C:\Qt\Tools\mingw1310_64'
+.\build-gui.cmd
+```
+
+可选测试须手动执行。两项均会做真实正演，不会反演。第一项验证分步执行、网格复用、改深重算及中止。第二项通过隐藏的 Qt 窗口测试按钮、绘图和结果标记，并将截图保存到 `out/`。若有原始 lowblock 基准目录，可将其作为 `WorkflowCheck.exe` 的参数，额外核对所有响应。
+
+```powershell
+.\build-gui.cmd --target WorkflowCheck WindowCheck
+$env:QT_FORCE_STDERR_LOGGING = '1'
+.\out\desktop\WorkflowCheck.exe
+.\out\desktop\WindowCheck.exe
+```
+
 ## 选择运行方式
 
 双击 [examples/run.bat](examples/run.bat) 打开菜单，默认读取 [lowblock 参数模板](examples/models/lowblock)。也可把自己的参数文件夹、已生成的模型文件夹或原手写的 [lowblock.poly](examples/lowblock.poly) 拖到 run.bat 上。窗口先显示本次输入路径，按数字选择，按 0 退出。只有选择 4 或显式指定 `--invert` 才会启动反演。
