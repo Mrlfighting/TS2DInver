@@ -51,6 +51,8 @@ add_library(iag_core STATIC
   src/F_postprocess.cpp src/I_inversion_preprocess.cpp src/I_covariance_matrix.cpp
   src/I_element_partial.cpp src/I_sensitivity.cpp src/I_inversion_equation.cpp src/output.cpp)
 target_link_libraries(iag_core PUBLIC numerics)
+add_executable(forward src/forward.cpp)
+target_link_libraries(forward PRIVATE iag_core)
 add_executable(iag src/main.cpp)
 target_link_libraries(iag PRIVATE iag_core)
 

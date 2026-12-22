@@ -482,7 +482,7 @@ struct Settings {
     string initial = "0 0.5";
 };
 
-Settings readSettings(const fs::path& dir, const Model& m) {
+Settings readSettings(const fs::path& dir, const Model& m, bool simulation) {
     Settings s;
     s.method = m.displacement ? "RMT" : "MT";
     auto file = dir / "inversion_settings.txt";
@@ -501,7 +501,8 @@ Settings readSettings(const fs::path& dir, const Model& m) {
                 (s.phase == 0 || s.phase == 1) && (s.observed == 0 || s.observed == 1) &&
                 s.noise >= 0 && s.noise <= 2, "Invalid inversion_settings.txt");
     }
-    if (s.observed) {
+    // Keep the user's settings, but simulation alone needs no field data.
+    if (s.observed && !simulation) {
         Records obs(dir / "observed_data.txt");
         size_t n = m.frequencies.size() * m.stations.size() * (s.mode == "TEM" ? 2 : 1);
         require(size_t(obs.count(1)) == n, "observed_data.txt: unexpected observation count");
@@ -516,7 +517,7 @@ Settings readSettings(const fs::path& dir, const Model& m) {
     return s;
 }
 
-void writeInputs(const fs::path& dir, const fs::path& dest, const Model& m,
+void writeInputs(const fs::path& dest, const Model& m,
                  const Geometry& g, const Settings& s) {
     auto f = output(dest / "frequency.txt");
     f << "# frequencies in Hz\n# number of frequencies\n" << m.frequencies.size()
@@ -539,7 +540,6 @@ void writeInputs(const fs::path& dir, const fs::path& dest, const Model& m,
              << "\n# noise: none (0), Gaussian (1), random (2)\n" << s.noise
              << "\n# initial model and weight (legacy fields)\n" << s.initial << '\n';
     settings.close();
-    if (s.observed) fs::copy_file(dir / "observed_data.txt", dest / "observed_data.txt");
 }
 
 void configureAreas(const fs::path& input, const Model& m, Geometry& g) {
@@ -569,10 +569,10 @@ void configureAreas(const fs::path& input, const Model& m, Geometry& g) {
                 "Invalid region area");
 }
 
-int generateCase(const fs::path& input, const fs::path& dest, bool legacy, bool classic) {
+int generateCase(const fs::path& input, const fs::path& dest, bool legacy, bool classic, bool simulation) {
     auto model = load(input);
     Settings settings;
-    if (!legacy) settings = readSettings(input, model);
+    if (!legacy) settings = readSettings(input, model, simulation);
     bool adaptive = !legacy && !classic && settings.method=="MT" && !model.displacement;
     auto geometry = generate(model,adaptive);
     if (!legacy) {
@@ -581,7 +581,11 @@ int generateCase(const fs::path& input, const fs::path& dest, bool legacy, bool 
     }
     require(fs::create_directories(dest), "Output directory already exists. Choose a new directory.");
     writeModel(dest, geometry, legacy, adaptive);
-    if (!legacy) writeInputs(input, dest, model, geometry, settings);
+    if (!legacy) {
+        writeInputs(dest, model, geometry, settings);
+        if (settings.observed && !simulation)
+            fs::copy_file(input / "observed_data.txt", dest / "observed_data.txt");
+    }
     if (adaptive && settings.mode != "TE" &&
         std::any_of(model.surface.begin(), model.surface.end(),
                     [&](Point p){ return p.z != model.surface.front().z; })) {
@@ -604,11 +608,12 @@ int main(int argc, char** argv) try {
 #endif
     bool legacy = argc > 1 && fs::path(argv[1]) == "--legacy";
     bool classic = argc > 1 && fs::path(argv[1]) == "--classic";
-    if (argc != (legacy || classic ? 4 : 3)) {
-        std::cerr << "Usage: modelgen [--legacy|--classic] INPUT_FOLDER NEW_OUTPUT_FOLDER\n";
+    bool simulation = argc > 1 && fs::path(argv[1]) == "--simulation";
+    if (argc != (legacy || classic || simulation ? 4 : 3)) {
+        std::cerr << "Usage: modelgen [--legacy|--classic|--simulation] INPUT_FOLDER NEW_OUTPUT_FOLDER\n";
         return 2;
     }
-    return generateCase(argv[argc-2], argv[argc-1], legacy, classic);
+    return generateCase(argv[argc-2], argv[argc-1], legacy, classic, simulation);
 } catch (const std::exception& e) {
     std::cerr << "modelgen: " << e.what() << '\n';
     return 1;

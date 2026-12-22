@@ -2,17 +2,17 @@
 
 ## 1. 运行 lowblock
 
-1. 打开 [新版 examples](examples)，双击 [run.bat](examples/run.bat)。正常运行无需管理员权限，也无需编译、激活 conda、打开 Linux 或运行 MATLAB。若只想看已经算完的结果，请直接看第 3 节。
+1. 要复现手写算例，把 [lowblock.poly](examples/lowblock.poly) 拖到 [run.bat](examples/run.bat) 上，按 4 启动完整反演。双击 run.bat 会打开自动生成模板的菜单，两者网格不同。只做正演请按 3，查看已有结果请直接看第 3 节。
 2. 记下黑色窗口开头的 `Working directory`。每次启动都会在 examples 下新建一个名为 `run_数字_数字` 的文件夹。两段数字随机生成，可按文件夹修改时间找最近一次。下文用“本次目录”指它。
 3. 批处理先复制输入，然后用 mesh.exe 调用 triangle.exe 两次，再由 iag.exe 求解。请把 EXE、DLL、五份输入及 run.bat 留在原位置。单独在 examples 里启动 iag.exe 会移动同目录的输入文件。
 4. 输出 `Calculating sensitivity` 时，依次显示迭代号、频率序号、测点序号。频率序号 10 指 frequency.txt 列表中的第 10 项，本例是 30 Hz。矩阵求解时控制台可能暂时不刷新。建议一次只运行一个大算例。
-5. 正常跑完会显示 `Finished. Results` 和 RMS 文件路径。若打印 `Failed`，保留工作目录和报错内容。重新双击会开始一次新计算，无法自动从某轮接着算。
+5. 正常跑完会显示 `Inversion results` 和 RMS 文件路径。若打印 `Operation failed`，保留工作目录和报错内容。重新选择完整反演会开始一次新计算，无法自动从某轮接着算。
 
 也可在 PowerShell 中执行以下两行。
 
 ```powershell
 Set-Location 'E:\TS2DInver\examples'
-.\run.bat
+.\run.bat .\lowblock.poly --invert
 ```
 
 [新版配置](examples/inversion_settings.txt) 第 3 行是 MT，第 5 行是 TEM，表示 TE 与 TM 联合反演。第 7、9、11 行依次是 1、0、0，表示视电阻率与相位联合、合成数据、不加噪声。位移电流在 [frequency.txt](examples/frequency.txt) 中关闭。低阻块几何、介质属性、加密要求分别保存在 lowblock.poly、model_attribute.poly、model_refinement.poly。参数文件中的注释行及行序会影响读取。

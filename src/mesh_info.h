@@ -28,5 +28,5 @@ inline double bottom{};
 inline double top{};
 inline double center_x{};
 inline double center_y{};
-void mesh_info();
+void mesh_info(bool forward_only=false);
 }

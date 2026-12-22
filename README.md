@@ -1,10 +1,38 @@
 # TS2DInver · Windows x64
 
-当前为 C++17 迁移版，默认算例 lowblock，MT、TEM、合成数据、视电阻率与相位联合反演、无噪声、关闭位移电流。程序上限为 30 轮，λ 衰减乘 0.7。保留的历史基准止于第 14 轮。
+## 选择运行方式
+
+双击 [examples/run.bat](examples/run.bat) 打开菜单，默认读取 [lowblock 参数模板](examples/models/lowblock)。也可把自己的参数文件夹、已生成的模型文件夹或原手写的 [lowblock.poly](examples/lowblock.poly) 拖到 run.bat 上。窗口先显示本次输入路径，按数字选择，按 0 退出。只有选择 4 或显式指定 `--invert` 才会启动反演。
+
+| 按键 | 操作 | 输出 | 命令行选项 |
+|---|---|---|---|
+| 1 | 仅生成模型文件 | `examples/generated/模型名_数字_数字/` 下的输入文件 | `--generate-only` |
+| 2 | 仅剖分网格 | `inversion_model.vtk`、`forward_model.vtk` 及两套网格 | `--mesh-only` |
+| 3 | 独立正演 | `output/forward.csv` 和 `output/observed_data.txt` | `--forward-only` |
+| 4 | 完整反演 | 每轮模型和预测响应、最终的 `output/RMS.txt` | `--invert` |
+
+选项 1 需要包含两份参数的文件夹。选项 2、3、4 会在 `examples/run_数字_数字/` 新建独立目录，窗口中的 `Working directory` 为本次路径。从参数开始会自动生成所需输入，从已有模型开始则直接使用模型。可直接选 3，无需先按 1 和 2。双击 [generate.bat](examples/generate.bat) 仍可直接生成文件。
+
+在项目根目录用 PowerShell 也可以直接指定操作。下面四行是独立示例，最后一行会开始反演。
+
+```powershell
+.\examples\run.bat --generate-only
+.\examples\run.bat ".\examples\models\lowblock" --mesh-only
+.\examples\run.bat ".\examples\models\lowblock" --forward-only
+.\examples\run.bat ".\examples\lowblock.poly" --invert
+```
+
+新电脑运行 [build.cmd](build.cmd) 构建完整程序，包含独立正演 `forward.exe` 和反演 `iag.exe`。只做 1、2 时可以用 [build-model.cmd](build-model.cmd)，只需 MinGW-w64、CMake 和 Ninja，无需 MKL。
+
+## 独立正演
+
+正演直接使用输入模型的物性、测点和频率，按 `inversion_settings.txt` 选择 MT / RMT 及 TE、TM 或 TEM（TE 和 TM 联合），位移电流取自 `frequency.txt`。调用原有限元求解和后处理，不读取观测数据、不加噪、不构建反演映射、不迭代。首次准备矩阵可能需要等待，随后窗口按频率显示进度。
+
+- **查看结果**。用 Excel 打开 `output/forward.csv`，依次为频率（Hz）、测点序号、水平坐标 x（m）、高程 z（m）、极化模式、视电阻率（Ω·m）、相位（°）。每行对应一组频率、测点和极化，默认模板有 29 × 21 × 2 = 1,218 行数据。
+- **复用网格**。将选项 2 的运行目录拖到 run.bat 上选 3。目录中有 `forward.node` 和 `forward.ele` 时直接复用，同时读取 `model_attribute.poly`、`frequency.txt`、`inversion_settings.txt`。若改过几何、测线或需要重新加密，请从参数目录或模型 .poly 文件重新开始。
+- **用正演数据做后续反演**。将 `output/observed_data.txt` 复制到目标输入目录，确保测点、频率、极化、是否含相位与正演时一致。在目标的 `inversion_settings.txt` 中将数据来源改为 1，噪声设为 0。第一行为记录数，之后按极化、频率、测点排列，联合模式先 TE 后 TM。相位开关为 0 时只写视电阻率，CSV 始终包含相位。
 
 ## 用简单参数生成模型
-
-双击 [generate.bat](examples/generate.bat) 使用默认模板，只生成文件。新电脑先运行 [build-model.cmd](build-model.cmd)，配套构建 modelgen、mesh 和 triangle，需要 MinGW-w64、CMake 和 Ninja，无需 MKL。
 
 自定义模型时，复制 [lowblock 参数模板](examples/models/lowblock)，编辑以下两份文件，将整个参数文件夹拖到 generate.bat 上。
 
@@ -14,17 +42,11 @@
 
 每次在 `examples/generated/` 新建一个目录，输出 `2D_model.poly`、`model_attribute.poly`、`model_refinement.poly`、`frequency.txt` 和 `inversion_settings.txt`。首轮按模型文件末尾的区域面积剖分，第二轮使用同一套区域编号和一份加密文件。MT / AMT 关闭位移电流时默认在测点附近自适应加密。自备分区加密文件会关闭自动局部加密。生成模型的空气编号为 1，原手工模型为 3，不能直接混用分区表。
 
-只检查网格时，在项目根目录运行以下命令，将目录名换成实际生成的目录。**去掉 `--mesh-only` 或直接把输出目录拖到 run.bat 上会启动反演。**
-
-```powershell
-.\examples\run.bat ".\examples\generated\实际目录名" --mesh-only
-```
-
 平地 MT / AMT 正演已在最高 10,000 Hz 的算例中验证。二维异常体仅做过跨网格比较，起伏地形 TM 和高频 RMT 需另行验证。
 
-## 运行与查看
+## 完整反演与查看
 
-双击 [examples/run.bat](examples/run.bat)。每次在 examples 下创建独立的 run_数字_数字 目录，依次启动 mesh.exe 与 iag.exe。Triangle 和所需运行库随本地程序提供。直接使用程序无需 Python、Linux、Intel Fortran 或编译器。
+选项 4 依次启动 mesh.exe 与 iag.exe。默认模板使用 MT、TEM、合成数据、视电阻率与相位联合反演、无噪声、关闭位移电流。程序上限为 30 轮，λ 衰减乘 0.7。历史基准止于第 14 轮，复现时要指定原手写的 lowblock.poly。
 
 - 完成后查看运行目录中的 output/RMS.txt，运行中查看 RMS.txt。
 - 每轮的编号目录包含 output_resistivity.vtk 和 r0_fwd.txt。用 ParaView 打开 VTK，或按 [运行及绘图说明](TEM运行与查看反演结果.md) 使用 MATLAB。

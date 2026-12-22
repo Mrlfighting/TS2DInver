@@ -16,7 +16,7 @@ set "dest=%~dp0generated\%name%_%RANDOM%_%RANDOM%"
 if exist "%dest%" goto choose
 "%~dp0modelgen.exe" "%input%" "%dest%" || goto failed
 echo Generated inputs in "%dest%"
-echo No solver started. To run later, drag this new folder onto run.bat.
+echo No solver started. Drag this new folder onto run.bat to choose an action.
 if not defined TS2D_NO_PAUSE pause
 exit /b 0
 :failed
