@@ -23,6 +23,13 @@ echo Working directory: "%CD%"
 "%bin%\mesh.exe" <model.in || goto failed
 "%bin%\iag.exe" || goto failed
 echo Finished. Results: "%CD%\output\RMS.txt"
+if not exist "%bin%\plot.exe" goto plotfailed
+"%bin%\plot.exe" || goto plotfailed
+echo Open preview: "%CD%\plots\index.html"
+if "%~1"=="" pause
+exit /b 0
+:plotfailed
+echo Inversion succeeded. Preview unavailable. Build plot.exe and run plot.bat on "%CD%".
 if "%~1"=="" pause
 exit /b 0
 :missing

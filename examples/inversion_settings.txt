@@ -10,4 +10,4 @@ TEM
 # Do you want to add noise in data?( '0'-no; '1'-Gauss noise; '2'-Random noise)
 0
 #initial model('0'-homogeneous;'1'-bostick)  weight of TE/TM response(A number between 0-1,just for bostick model and TE+TM data,'0'-rho TE,'1'-rho TM,)
-0 0.5
+1 0.5

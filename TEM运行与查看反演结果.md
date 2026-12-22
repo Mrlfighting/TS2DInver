@@ -6,7 +6,7 @@
 2. 记下黑色窗口开头的 `Working directory`。每次启动都会在 examples 下新建一个名为 `run_数字_数字` 的文件夹。两段数字随机生成，可按文件夹修改时间找最近一次。下文用“本次目录”指它。
 3. 批处理先复制输入，然后用 mesh.exe 调用 triangle.exe 两次，再由 iag.exe 求解。请把 EXE、DLL、五份输入及 run.bat 留在原位置。单独在 examples 里启动 iag.exe 会移动同目录的输入文件。
 4. 输出 `Calculating sensitivity` 时，依次显示迭代号、频率序号、测点序号。频率序号 10 指 frequency.txt 列表中的第 10 项，本例是 30 Hz。矩阵求解时控制台可能暂时不刷新。建议一次只运行一个大算例。
-5. 正常跑完会显示 `Finished. Results` 和 RMS 文件路径。若打印 `Failed`，保留工作目录和报错内容。重新双击会开始一次新计算，无法自动从某轮接着算。
+5. 反演正常跑完会显示 `Finished. Results` 和 RMS 文件路径，接着自动生成两种风格的 SVG 和离线页面。按 `Open preview` 给出的路径双击 index.html。若显示 `Preview unavailable`，计算结果仍然有效，可按下文补画。重新双击 run.bat 会开始一次新计算。
 
 也可在 PowerShell 中执行以下两行。
 
@@ -17,21 +17,59 @@ Set-Location 'E:\TS2DInver\examples'
 
 [新版配置](examples/inversion_settings.txt) 第 3 行是 MT，第 5 行是 TEM，表示 TE 与 TM 联合反演。第 7、9、11 行依次是 1、0、0，表示视电阻率与相位联合、合成数据、不加噪声。位移电流在 [frequency.txt](examples/frequency.txt) 中关闭。低阻块几何、介质属性、加密要求分别保存在 lowblock.poly、model_attribute.poly、model_refinement.poly。参数文件中的注释行及行序会影响读取。
 
+### 选择初始模型
+
+本机加入一维 Bostick 的版本会读取 `inversion_settings.txt` 第 13 行的两个数。第一个数为 0 时用全部观测视电阻率的算术平均值初始化地下单元，为 1 时用各测点的一维 Bostick 结果初始化。第二个数为 TEM 下的 TM 权重。保留第 12 行注释和第 13 行两个数。
+
+| 第 13 行 | 初始模型 |
+|---|---|
+| `0 0.5` | 均匀初值，与历史 TEM 归档的设置相同 |
+| `1 0.5` | TEM 下先分别对 TE、TM 视电阻率及相位各取 50%，再做一维 Bostick 变换 |
+| `1 0` 或 `1 1` | TEM 下分别只用 TE 或 TM 构造初值，后续反演模式仍由第 5 行决定 |
+
+Bostick 需要第 7 行为 1，输入含相位（度），至少两个测点。TE、TM 单模式直接使用各自响应。原插值按前两个测点的横向间距分区，按文件频率顺序沿深度线性插值。当前 lowblock 等间距布点，频率从低到高。无横向平滑或外部 RBF 文件。
+
 ## 2. 什么时候能取第 10、13、14 轮的结果
 
 程序上限仍是 30 轮，不会自动按 RMS 选轮或在第 14 轮停止。每轮的 VTK 和 DAT 先写，随后计算响应、记录 RMS，最后归档 time-iter.txt。因此看到编号目录时该轮可能仍在计算。
 
 - 运行中查看本次目录根部的 `RMS.txt`。确认目标轮号已有记录，且该轮目录里有 `r0_fwd.txt` 和 `time-iter.txt`，即可复制该轮的完整结果。可继续运行并查看其他已归档轮次。
 - 若只要前 14 轮，确认上述两个文件和第 14 轮 RMS 均已写好后，可在该运行窗口按 Ctrl+C。如果出现终止批处理提示，确认后将结束本次运行。此时程序不会执行末尾的 output 归档，保留根目录的 RMS.txt 和 time.txt 即可。不要采用中止时正在写入的下一轮。
-- 正常跑完 30 轮后，日志移到 `output\RMS.txt` 和 `output\time.txt`。time.txt 包含初始电阻率、初始 λ 和程序累计 CPU 时间，CPU 时间可能大于实际等待时间。
+- 正常跑完 30 轮后，日志移到 `output\RMS.txt` 和 `output\time.txt`。time.txt 包含初始 λ 和程序累计 CPU 时间，均匀初值时还包含初始电阻率。CPU 时间可能大于实际等待时间。
 - 按左侧轮号找值。文件前两行是初始 RMS 和标题。联合反演中初始 RMS 与后续 RMS 的对数定义不同，比较迭代效果时优先比较第 1 轮以后的值。同一轮的模型、预测响应和 RMS 应配套使用。
 
 ## 3. 选择要看的文件
+
+### 离线预览与重新绘图
+
+双击 `plots\index.html`。页面把剖面和原始电阻率嵌在同一个文件中，可单独复制到其他电脑。默认显示已完成轮次中 RMS 最小的一轮和论文图。点击 RMS 曲线上的点、列表中的轮次、滑块或左右方向键都能切换，切换风格时保留当前轮次。初始模型不参与最小 RMS 排名。
+
+HTML 保留所有已完成轮次。自动写入 `plots\svg` 的内容限定为可用的初始模型、最后 5 个已完成轮次和全程 RMS 最小的轮次。若不足 5 轮则全部导出。RMS 并列最低时取最早一轮，与页面一致。重复项只导出一次，每项分别生成 MATLAB 风格和论文图。
+
+如果 Bostick 算例共完成 15 轮，最小 RMS 位于第 13 轮，程序会自动生成初值和第 11～15 轮共 12 张 SVG。若需第 10 轮，直接在页面中选择该轮和绘图风格，再点击“下载 SVG”。重复绘图时会更新同名文件，不删除目录中已有的其他图片。
+
+- **MATLAB** 对应 DrawRes.m 第二张图。按原文件行序逐三角形着色，白色边线宽 1 pt，等比例坐标，Times New Roman 字体。
+- **论文图** 使用 0.45 pt 白色网格线。箭头采用 forward.node 中标记为 99 的测点。对于合成数据，虚线按输入反演网格中相邻非空气单元的电阻率差异绘制。实测数据或缺少相应输入时，省略真实模型边界。
+- 两种风格均使用 `flipud(jet(256))`，lg(ρ) 从 1 到 3，间隔 0.5。颜色显示限制在 10～1000 Ω·m，悬停显示所在三角形的原始电阻率。SVG 是可编辑矢量图，PNG 由浏览器按每英寸 300 像素的尺寸栅格化，字体显示可能随系统而异。
+
+已有结果无需重新计算。将整个运行目录拖到 [plot.bat](examples/plot.bat) 上，或在工程根目录用 PowerShell 运行下面的命令。第一个参数为结果目录，第二个参数可选，默认为该结果目录下的 plots。示例将输出放到单独目录，保留归档原样。
+
+~~~powershell
+.\examples\plot.exe .\validation\TEM-14-20261218 .\out\uniform
+# 将 run_123_456 换成本次 Bostick 运行的实际目录名
+.\examples\plot.exe .\examples\run_123_456 .\out\bostick
+~~~
+
+程序优先读取 `output\RMS.txt`，其次读取根目录的 `RMS.txt`，仅读取日志内已记录的轮次。也可以在反演运行期间补画当前快照，后续轮次需再次生成。每轮必须具备三份行数一致的绘图 DAT 文件，电阻率必须为有限正值。Bostick 初值使用 input 下的 initial_model.dat，均匀初值使用 time.txt 中的初始电阻率，初始模型采用第 1 轮坐标。若缺少初值资料，仍可查看迭代图。同一输出目录再次生成时会更新同名 SVG 和网页。
+
+### 原始结果文件
 
 把下表中的 14 替换成 10 或 13，就能看对应轮次。
 
 | 相对于本次目录的位置 | 含义 |
 |---|---|
+| `input\bostick_points.dat` | 仅 Bostick。每行依次为测点 x（m）、含地形的纵坐标（m）、电阻率（Ω·m）。按频率分组，每组按测点顺序排列。lowblock 共 29 × 21 行，地表为零，地下坐标为负 |
+| `input\initial_model.dat` | 仅 Bostick。绘图区初始电阻率（Ω·m），与 `1\x_INV_model.dat` 和 `1\y_INV_model.dat` 逐行对应 |
 | `14\output_resistivity.vtk` | 第 14 轮全网格电阻率模型，17,764 个三角单元。用 ParaView 查看 |
 | `14\color_INV_res.dat` | 绘图范围内 7,810 个单元的电阻率，单位 Ω·m，逐行对应下面两个坐标文件 |
 | `14\x_INV_model.dat` 和 `14\y_INV_model.dat` | 每行给出一个三角形的三个顶点坐标，单位 m |
@@ -51,7 +89,7 @@ Set-Location 'E:\TS2DInver\examples'
 
 ## 5. 用 MATLAB 看局部剖面
 
-本机 MATLAB R2024b 对 [原版 DrawRes.m](DrawRes.m) 第 33 行的 colorbar 属性 `'layer','bottom'` 报错。独立的 [DrawRes_R2024b.m](validation/TEM-14-20261218/view/10/DrawRes_R2024b.m) 只删去这一对色标显示参数，保留原脚本公式、网格与色标范围。原版脚本未改动。
+当前 [DrawRes.m](DrawRes.m) 的色标已与原生绘图统一。下面的均匀初值历史目录保留当时使用的 [DrawRes_R2024b.m](validation/TEM-14-20261218/view/10/DrawRes_R2024b.m)，历史图的色标范围可能不同。比较两种初值时，建议用上面的命令统一绘制。
 
 ### 本次已生成的图
 

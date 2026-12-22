@@ -22,6 +22,13 @@ foreach(dll IN ITEMS mkl_rt.2 mkl_core.2 mkl_intel_thread.2 mkl_def.2 mkl_avx.2 
 endforeach()
 add_compile_options(-fno-fast-math -ffp-contract=off -fno-associative-math)
 add_link_options(-static-libgcc -static-libstdc++)
+# The offline renderer has no link to iag_core or MKL.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/plot/viewer.html)
+file(READ "${CMAKE_SOURCE_DIR}/src/plot/viewer.html" PLOT_HTML)
+configure_file(src/plot/viewer.h.in generated/viewer.h @ONLY)
+add_executable(plot src/plot/data.cpp src/plot/plot.cpp)
+target_include_directories(plot PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_options(plot PRIVATE -municode -static)
 # Keep original Triangle unchanged. Its LP64 pointer tags must stay 64-bit on LLP64 Windows.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS contrib/triangle/triangle.c)
 file(READ "${CMAKE_SOURCE_DIR}/contrib/triangle/triangle.c" TRI)

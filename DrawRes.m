@@ -27,8 +27,8 @@ axis tight;
 xlabel('x in m','FontName','Times New Roman','FontSize',30);
 ylabel('Depth in m','FontName','Times New Roman','FontSize',30);
 set(gca,'FontName','Times New Roman','FontSize',30);
-set(gca,'CLim',[0.5,3.5]);
-colormap(flipud(jet));
+set(gca,'CLim',[1 3]);
+colormap(flipud(jet(256)));
 %show colorbar or not?
-h=colorbar('YLim',[0.5 3.5],'location','EastOutside','layer','bottom','FontName','Times New Roman','FontSize',30);
+h=colorbar('Location','EastOutside','Ticks',1:0.5:3,'FontName','Times New Roman','FontSize',30);
 title(h,strcat('lg','(\rho)'));

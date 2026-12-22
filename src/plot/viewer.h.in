@@ -1,0 +1,5 @@
+#pragma once
+#include <string_view>
+namespace plot {
+inline constexpr std::string_view viewer=R"TS2DVIEW(@PLOT_HTML@)TS2DVIEW";
+}
