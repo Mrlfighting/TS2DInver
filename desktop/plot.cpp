@@ -1,4 +1,6 @@
 #include "plot.h"
+#include "legacy.h"
+#include <numeric>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -66,7 +68,8 @@ void Plot::mouseMoveEvent(QMouseEvent *e) {
     }
     if(page==2 && run) {
         auto t=std::clamp((e->position().x()-area.left())/area.width(),0.,1.);
-        double target=std::log(m.hz.first())+t*std::log(m.hz.last()/m.hz.first());
+        auto limits=std::minmax_element(m.hz.cbegin(),m.hz.cend());
+        double target=std::log(*limits.first)+t*std::log(*limits.second / *limits.first);
         int k=0;
         for(int i=1;i<m.hz.size();++i)
             if(std::abs(std::log(m.hz[i])-target)<std::abs(std::log(m.hz[k])-target)) k=i;
@@ -91,12 +94,24 @@ void Plot::paintEvent(QPaintEvent *) {
 
 void Plot::section(QPainter &p) {
     const Mesh *mesh=run?(fine?&run->fine:&run->coarse):nullptr;
-    double l=std::min(m.start,m.left()),r=std::max(m.x(m.stations-1),m.right());
-    double top=-m.bottom()*.16, bottom=m.bottom()*1.36;
+    double l=m.xs.first(),r=m.xs.last();
+    double depth=(r-l)*.24,interfaces=0;
+    for(auto layer:m.layers) interfaces+=layer.thickness;
+    depth=std::max({depth,interfaces,1.});
+    for(const auto &b:m.bodies) {
+        auto box=b.outline().boundingRect();
+        l=std::min(l,box.left()); r=std::max(r,box.right());depth=std::max(depth,box.bottom());
+    }
+    double top=-depth*.16,bottom=depth*1.36;
+    bool raw=m.preserve && !m.legacy->editable;
+    if(raw && entire) for(auto line:m.legacy->edges) {
+        l=std::min({l,line.x1(),line.x2()});r=std::max({r,line.x1(),line.x2()});
+        top=std::min({top,line.y1(),line.y2()}); bottom=std::max({bottom,line.y1(),line.y2()});
+    }
     if(mesh && entire) {
         for(const auto &pt:mesh->nodes) {
             l=std::min(l,pt.x()); r=std::max(r,pt.x());
-            top=std::min(top,pt.y()); bottom=std::max(bottom,pt.y());
+            top=std::min(top,pt.y()+m.elevation); bottom=std::max(bottom,pt.y()+m.elevation);
         }
     }
     double scale=magnification*std::min(area.width()/(r-l),area.height()/(bottom-top))*.92;
@@ -111,15 +126,42 @@ void Plot::section(QPainter &p) {
     p.fillRect(area,QColor("#f2f8fc"));
     double surface=std::clamp(y(0),area.top(),area.bottom());
     p.fillRect(QRectF(area.left(),surface,area.width(),area.bottom()-surface),QColor("#f3e8d4"));
-    QRectF body(QPointF(x(m.left()),y(m.depth)),QPointF(x(m.right()),y(m.bottom())));
-    QColor bodyColor=m.resistivity<m.background?QColor("#94d6d4"):QColor("#f6bb90");
-    p.fillRect(body.intersected(area),bodyColor);
+    double previous=0;
+    for(int i=0;!raw && i<m.layers.size();++i) {
+        double end=i+1<m.layers.size()?previous+m.layers[i].thickness:bounds.bottom();
+        auto a=std::max(previous,bounds.top()),b=std::min(end,bounds.bottom());
+        if(a<b) {
+            auto tint=QColor::fromHslF(.095,.5,std::clamp(.89+.045*std::log10(m.layers[i].rho/100),.64,.96));
+            p.fillRect(QRectF(area.left(),y(a),area.width(),y(b)-y(a)),tint);
+            p.setPen(subtle);
+            p.drawLine(QPointF(area.left(),y(previous)),QPointF(area.right(),y(previous)));
+            if(!mesh && (b-a)*scale>27) label(p,area.left()+9,y(a)+17,number(m.layers[i].rho)+" Ω·m",Qt::AlignLeft);
+        }
+        previous=end;
+    }
+    if(raw) {
+        p.setPen(QPen(ink,1.5));
+        for(auto edge:m.legacy->edges) p.drawLine(transform.map(edge));
+    }
+    for(const auto &b:m.bodies) {
+        auto shape=transform.map(b.outline());
+        auto box=shape.boundingRect();
+        if(!box.intersects(area)) continue;
+        p.setPen(QPen(ink,1.5));
+        p.setBrush(b.rho<m.layers.first().rho?QColor("#94d6d4"):QColor("#f6bb90"));
+        p.drawPolygon(shape);
+        p.setBrush(Qt::NoBrush);
+        auto rho=number(b.rho)+" Ω·m";
+        if(!mesh && box.height()>22 && box.width()>p.fontMetrics().horizontalAdvance(rho)+12)
+            label(p,box.center().x(),box.center().y(),rho);
+    }
     if(mesh) {
+        const QPointF dz(0,m.elevation);
         p.setPen(QPen(QColor("#526e80"),.65));
         // Clip in model space, then batch visible edges to keep wheel/drag responsive.
         QVector<QLineF> edges;
         for(const auto &c:mesh->cells) {
-            const auto a=mesh->nodes[c[0]],b=mesh->nodes[c[1]],d=mesh->nodes[c[2]];
+            const auto a=mesh->nodes[c[0]]+dz,b=mesh->nodes[c[1]]+dz,d=mesh->nodes[c[2]]+dz;
             if(std::max({a.x(),b.x(),d.x()})<bounds.left() || std::min({a.x(),b.x(),d.x()})>bounds.right() ||
                std::max({a.y(),b.y(),d.y()})<bounds.top() || std::min({a.y(),b.y(),d.y()})>bounds.bottom()) continue;
             auto A=transform.map(a),B=transform.map(b),C=transform.map(d);
@@ -128,24 +170,17 @@ void Plot::section(QPainter &p) {
         p.drawLines(edges);
     }
     p.setPen(QPen(ink,1.4)); p.drawLine(QPointF(area.left(),y(0)),QPointF(area.right(),y(0)));
-    p.setPen(QPen(ink,1.5)); p.drawRect(body);
-    if(!mesh) {
-        QString rho=number(m.resistivity)+" Ω·m";
-        if(body.height()>19 && body.width()>p.fontMetrics().horizontalAdvance(rho)+10)
-            label(p,body.center().x(),body.center().y(),rho);
-        if(m.depth*scale>42) label(p,area.center().x(),y(m.depth*.46),"背景  "+number(m.background)+" Ω·m");
-    }
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);p.setBrush(te);
-    for(int i=0;i<m.stations;++i) {
-        double u=x(m.x(i)),v=y(0);
+    for(int i=0;i<m.xs.size();++i) {
+        double u=x(m.xs[i]),v=y(0);
         p.drawPolygon(QPolygonF{{u-4,v-9},{u+4,v-9},{u,v}});
     }
     p.restore();
     p.setPen(grid); p.drawRect(area);
     p.setPen(subtle);
     label(p,area.left(),18,"深度 (m)",Qt::AlignLeft);
-    label(p,area.right(),18,QString("▼  %1 个测点").arg(m.stations),Qt::AlignRight);
+    label(p,area.right(),18,QString("▼  %1 个测点").arg(m.xs.size()),Qt::AlignRight);
     label(p,area.center().x(),height()-13,"水平位置 (m)");
     double dx=interval(90/scale),dy=interval(48/scale);
     for(double v=std::ceil(bounds.left()/dx)*dx;v<=bounds.right();v+=dx)
@@ -162,7 +197,11 @@ void Plot::showValues() {
 
 void Plot::curves(QPainter &p) {
     const auto &series=run->responses[station];
-    auto x=[&](double hz){return area.left()+area.width()*std::log(hz/m.hz.first())/std::log(m.hz.last()/m.hz.first());};
+    QVector<int> order(m.hz.size());
+    std::iota(order.begin(),order.end(),0);
+    std::sort(order.begin(),order.end(),[&](int a,int b){return m.hz[a]<m.hz[b];});
+    double first=m.hz[order.first()],last=m.hz[order.last()];
+    auto x=[&](double hz){return first==last?area.center().x():area.left()+area.width()*std::log(hz/first)/std::log(last/first);};
     p.setRenderHint(QPainter::Antialiasing);
     double h=(area.height()-50)/2;
     for(int k=0;k<2;++k) {
@@ -181,7 +220,10 @@ void Plot::curves(QPainter &p) {
             p.setPen(grid);p.drawLine(QPointF(area.left(),y(v)),QPointF(area.right(),y(v)));
             p.setPen(subtle);label(p,area.left()-8,y(v),number(v),Qt::AlignRight);
         }
-        for(double f=std::pow(10,std::ceil(std::log10(m.hz.first())));f<=m.hz.last();f*=10) {
+        QVector<double> ticks;
+        if(last/first<10) {ticks<<first;if(first!=last) ticks<<last;}
+        else for(double f=std::pow(10,std::ceil(std::log10(first)));f<=last;f*=10) ticks<<f;
+        for(double f:ticks) {
             p.setPen(grid);p.drawLine(QPointF(x(f),top),QPointF(x(f),top+h));
             p.setPen(subtle);if(k) label(p,x(f),top+h+16,number(f));
         }
@@ -190,11 +232,11 @@ void Plot::curves(QPainter &p) {
         p.drawLine(QPointF(cursor,top),QPointF(cursor,top+h));
         for(int pol=0;pol<2;++pol) {
             QPolygonF line;
-            for(int i=0;i<series.size();++i) line.append({x(m.hz[i]),y(value(series[i][pol]))});
+            for(int i:order) line.append({x(m.hz[i]),y(value(series[i][pol]))});
             QColor c=pol?tmColor:te;
             p.setPen(QPen(c,2.1,pol?Qt::DashLine:Qt::SolidLine));
             p.drawPolyline(line);
-            p.setPen(Qt::NoPen);p.setBrush(c);p.drawEllipse(line[index],4,4);
+            p.setPen(Qt::NoPen);p.setBrush(c);p.drawEllipse(QPointF(cursor,y(value(series[index][pol]))),4,4);
             p.setPen(c);label(p,area.right()-(pol?0:75),top-18,pol?"┄ TM":"━ TE",Qt::AlignRight);
         }
     }

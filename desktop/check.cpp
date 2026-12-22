@@ -9,7 +9,7 @@ int main(int argc,char **argv) try {
     const QString root=QDir::cleanPath(app.applicationDirPath()+"/../..");
     const auto bin=root+"/examples";
     Model original=Model::read(bin+"/models/lowblock");
-    ensure(original.stations==21 && original.hz.size()==29 && original.depth==450,"lowblock template");
+    ensure(original.xs.size()==21 && original.hz.size()==29 && original.bodies[0].depth==450,"lowblock template");
     Responses reference;
     if(argc>=2) {
         QString sample=QString::fromLocal8Bit(argv[1]);
@@ -23,7 +23,7 @@ int main(int argc,char **argv) try {
     auto compare=[&](const Responses &rows) {
         if(reference.isEmpty()) return true;
         double rho=0,phase=0;
-        for(int s=0;s<original.stations;++s) for(int i=0;i<original.hz.size();++i)
+        for(int s=0;s<original.xs.size();++s) for(int i=0;i<original.hz.size();++i)
             for(int p=0;p<2;++p) {
                 auto x=reference[s][i][p],y=rows[s][i][p];
                 rho=qMax(rho,qAbs(y.rho-x.rho)/x.rho);
@@ -36,7 +36,7 @@ int main(int argc,char **argv) try {
     Runner runner(bin,root+"/out/checks");
     int test=0;
     Model changed=original;
-    changed.depth=600;
+    changed.bodies[0].depth=600;
     runner.progress=[](QString s,int){qInfo().noquote()<<s;};
     runner.finished=[&](bool ok,QString msg){
         qInfo().noquote()<<runner.directory()<<msg;
@@ -49,7 +49,7 @@ int main(int argc,char **argv) try {
         if(test==2) pass &= log.contains("Reusing mesh") && runner.solved &&
                             runner.solved->matches(original) && compare(runner.solved->responses);
         if(test==3) pass &= log.contains("modelgen.exe") && log.contains("mesh.exe") && runner.solved &&
-                            runner.solved->matches(changed) && runner.solved->model.bottom()==800;
+                            runner.solved->matches(changed) && runner.solved->model.bodies[0].outline().boundingRect().bottom()==800;
         if(test==4) pass = !ok && runner.solved && runner.solved->matches(changed) && !exists("output");
         if(!pass) { qCritical()<<"FAILED"<<test; app.exit(1); return; }
         ++test;

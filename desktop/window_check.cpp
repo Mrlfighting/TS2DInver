@@ -8,6 +8,10 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QThread>
+#include <QMenu>
+#include <QTimer>
+#include <QTableWidget>
+#include <QDialog>
 #include <cstdio>
 
 int main(int argc,char **argv) try {
@@ -45,6 +49,33 @@ int main(int argc,char **argv) try {
     w.resize(1024,575);
     capture("compact");
     w.resize(normalSize);
+    auto menu=[&](QString button,QString choice) {
+        for(auto b:w.findChildren<QPushButton*>()) if(b->text()==button && b->menu()) {
+            for(auto action:b->menu()->actions()) if(action->text()==choice) {action->trigger();return;}
+        }
+        ensure(false,"Missing menu "+choice);
+    };
+    menu("项目","三层模型");
+    capture("layers");
+    menu("新增","旋转椭圆");
+    menu("新增","三角形");
+    capture("multiple");
+    bool edited=false;
+    QTimer::singleShot(100,[&]{
+        auto dialog=qobject_cast<QDialog*>(app.activeModalWidget());
+        if(!dialog) return;
+        auto grid=dialog->findChild<QTableWidget*>();
+        if(!grid || grid->rowCount()!=29) {dialog->reject();return;}
+        grid->item(0,0)->setText("0.5");
+        dialog->grab().save(root+"/out/frequency.png");
+        for(auto b:dialog->findChildren<QPushButton*>()) if(b->text()=="应用") {
+            b->click();edited=true;return;
+        }
+        dialog->reject();
+    });
+    click("频率…");
+    ensure(edited,"frequency dialog");
+    click("恢复默认");
     if(app.arguments().contains("--preview-only")) return 0;
     depth->setValue(600);
     ensure(depth->value()==600 && state->text().contains("实时预览"),"Depth");
@@ -55,7 +86,7 @@ int main(int argc,char **argv) try {
     click("＋");
     click("测区");
     click("全域");
-    for(auto combo:w.findChildren<QComboBox*>()) if(combo->isVisible()) combo->setCurrentIndex(1);
+    w.findChild<QComboBox*>("meshChoice")->setCurrentIndex(1);
     capture("coarse");
     click("开始正演");wait();
     ensure(readout->text().contains("53.141") && readout->text().contains("43.497"),"TE readout");
@@ -66,7 +97,7 @@ int main(int argc,char **argv) try {
     depth->setValue(600);
     ensure(state->property("stale").toBool() && state->text().contains("450"),"Old result");
     auto old=readout->text();
-    for(auto combo:w.findChildren<QComboBox*>()) if(combo->isVisible()) combo->setCurrentIndex(0);
+    w.findChild<QComboBox*>("station")->setCurrentIndex(0);
     ensure(old!=readout->text(),"Station selector");
     click("01   模型剖面");
     ensure(depth->value()==600,"Draft lost");

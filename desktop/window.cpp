@@ -1,4 +1,11 @@
 #include "window.h"
+#include "legacy.h"
+#include "editor.h"
+#include <QMenu>
+#include <QCheckBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QDir>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -73,7 +80,8 @@ Window::Window(const QString &root)
         connect(tabs[i],&QPushButton::clicked,this,[this,i]{showPage(i);});
     }
     nav->addStretch();
-    text(nav,"lowblock    /    MT   ·   TE + TM");
+    title=text(nav,"lowblock　 /　 MT");
+    file=button(nav,"项目");
     layout->addWidget(header);
     auto body=new QHBoxLayout;
     body->setSpacing(12); body->setContentsMargins(14,0,14,0);
@@ -86,38 +94,80 @@ Window::Window(const QString &root)
     text(caption,"模型参数","heading");caption->addStretch();
     auto reset=button(caption,"恢复默认");
     left->addLayout(caption);
-    const QStringList labels={"背景电阻率","异常体电阻率","中心位置 x","宽度","顶深","厚度"};
-    const std::array<double Model::*,6> props={&Model::background,&Model::resistivity,
-        &Model::center,&Model::width,&Model::depth,&Model::thickness};
+    left->setSpacing(8);
+    layers=button(left,"水平地层…");
+    auto selectRow=new QHBoxLayout;
+    bodyChoice=new QComboBox; bodyChoice->setMinimumContentsLength(6);
+    bodyChoice->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+    selectRow->addWidget(bodyChoice,1);
+    addBody=button(selectRow,"新增");
+    removeBody=button(selectRow,"删除");
+    left->addLayout(selectRow);
     auto form=new QFormLayout;
-    form->setVerticalSpacing(10);
+    form->setVerticalSpacing(7);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    for(int i=0;i<6;++i) {
+    for(int i=0;i<7;++i) {
         auto field=new QDoubleSpinBox;
         fields[i]=field;
         field->setObjectName("parameter"+QString::number(i));
-        field->setDecimals(i<2?3:1);
-        field->setRange(i==2?-100000:(i<2?.001:1),i<2?1.e7:100000);
-        field->setSingleStep(i<2?1:10);
-        field->setSuffix(i<2?" Ω·m":" m");
+        field->setDecimals(i<2?4:2);
+        field->setRange(i==2 || i==6?-100000:(i<2?.0001:.01),i<2?1.e9:100000);
+        field->setSingleStep(i<2?1:i==6?5:10);
+        field->setSuffix(i<2?" Ω·m":i==6?" °":" m");
         field->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        field->setFocusPolicy(Qt::StrongFocus);
-        field->setValue(draft.*props[i]);
         field->setAlignment(Qt::AlignRight);
-        field->setMinimumWidth(148);
+        field->setMinimumWidth(144);
         field->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        labels[i]=new QLabel;
         form->addRow(labels[i],field);
-        connect(field,&QDoubleSpinBox::valueChanged,this,[this,prop=props[i]](double v){
-            draft.*prop=v;refresh();
-        });
+        connect(field,&QDoubleSpinBox::valueChanged,this,[this,i](double v){if(!loading)updateParameter(i,v);});
     }
     left->addLayout(form);
+    vertices=button(left,"编辑顶点…");
     bottom=text(left,""); bottom->setWordWrap(true);
     auto rule=new QFrame;rule->setFrameShape(QFrame::HLine); rule->setStyleSheet("color:#d9e4eb;");
     left->addWidget(rule);
-    text(left,"测线与频率","heading");
-    text(left,QString("%1 个测点　间距 %2 m\n%3 个频率　%4 – %5 Hz\nMT　位移电流关闭")
-         .arg(draft.stations).arg(draft.spacing).arg(draft.hz.size()).arg(draft.hz.first()).arg(draft.hz.last()));
+    auto inputs=new QHBoxLayout;
+    survey=button(inputs,"测点…");
+    auto frequency=button(inputs,"频率…");
+    left->addLayout(inputs);
+    surveySummary=text(left,"");surveySummary->setWordWrap(true);
+    policy=new QComboBox;
+    policy->addItems({"保留旧区域和加密设置","按当前参数自适应剖分"});
+    left->addWidget(policy);
+    fixed=new QCheckBox("物性改变时固定原网格");left->addWidget(fixed);
+    fixed->setToolTip("仅在几何、频率和测点不变时复用。大幅改变电阻率后请检查加密精度。");
+    connect(fixed,&QCheckBox::toggled,this,[this](bool on){
+        if(loading) return;
+        draft.fixed=on;
+        if(on) status->setText("固定网格前请检查测点附近的分辨率");
+    });
+    connect(policy,&QComboBox::currentIndexChanged,this,[this](int i){
+        if(loading) return;
+        if(i==0 && draft.legacy) {
+            auto problem=draft.legacy->problem(draft);
+            if(!problem.isEmpty()) {
+                QMessageBox::warning(this,"不能直接还原旧分区",problem+"。可重新打开原文件。");
+                updatePanel();return;
+            }
+        }
+        draft.preserve=i==0;draft.fixed=false;
+        updatePanel();
+    });
+    connect(bodyChoice,&QComboBox::currentIndexChanged,this,[this](int i){
+        if(!loading && i>=0) {selected=i;updatePanel();}
+    });
+    connect(removeBody,&QPushButton::clicked,this,[this]{
+        if(selected>=0 && selected<draft.bodies.size()) draft.bodies.removeAt(selected);
+        selected=0;showPage(0);updatePanel();
+    });
+    auto edit=[this](Edit mode){
+        if(editTable(this,draft,mode,selected)) {plot->fit();updatePanel();}
+    };
+    connect(layers,&QPushButton::clicked,this,[edit]{edit(Edit::Layers);});
+    connect(vertices,&QPushButton::clicked,this,[edit]{edit(Edit::Vertices);});
+    connect(frequency,&QPushButton::clicked,this,[edit]{edit(Edit::Frequency);});
+    connect(survey,&QPushButton::clicked,this,[edit]{edit(Edit::Survey);});
     left->addStretch();
     panel->setMinimumWidth(300);
     auto scroll=new QScrollArea;scroll->setFrameShape(QFrame::NoFrame);
@@ -125,10 +175,7 @@ Window::Window(const QString &root)
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setStyleSheet("QScrollArea {background:transparent;}");
     body->addWidget(scroll);
-    connect(reset,&QPushButton::clicked,this,[this,props]{
-        for(int i=0;i<6;++i) fields[i]->setValue(defaults.*props[i]);
-        plot->fit();
-    });
+    connect(reset,&QPushButton::clicked,this,[this]{setModel(defaults,"lowblock");});
     auto sheet=new QWidget; sheet->setObjectName("sheet"); body->addWidget(sheet,1);
     auto right=new QVBoxLayout(sheet);right->setContentsMargins(16,12,16,12);right->setSpacing(7);
     auto tools=new QHBoxLayout;right->addLayout(tools);
@@ -139,12 +186,12 @@ Window::Window(const QString &root)
     });
     tools->addStretch();
     meshChoice=new QComboBox;
+    meshChoice->setObjectName("meshChoice");
     meshChoice->addItems({"正演网格","反演网格"});
     tools->addWidget(meshChoice);
     station=new QComboBox;
-    for(int i=0;i<draft.stations;++i)
-        station->addItem(QString("测点 %1    x = %2 m").arg(i+1).arg(draft.x(i)));
-    station->setCurrentIndex(draft.stations/2);tools->addWidget(station);
+    station->setObjectName("station");
+    tools->addWidget(station);
     zoomTools=new QWidget;
     auto z=new QHBoxLayout(zoomTools);z->setContentsMargins(0,0,0,0);
     auto minus=button(z,"−");auto plus=button(z,"＋");
@@ -188,7 +235,7 @@ Window::Window(const QString &root)
         status->setStyleSheet(ok?"color:#00756b;":"color:#a54815;");
         if(ok) showPage(int(requested)); else refresh();
     };
-    busy(false);showPage(0);
+    addMenus();busy(false);updatePanel();showPage(0);
 }
 
 void Window::showPage(int i) {
@@ -197,20 +244,39 @@ void Window::showPage(int i) {
     meshChoice->setVisible(i==1);
     station->setVisible(i==2);
     zoomTools->setVisible(i!=2);
-    all->setVisible(i==1);
+    all->setVisible(i==1 || (draft.preserve && !draft.legacy->editable));
     refresh();
 }
 
 void Window::refresh() {
-    bottom->setText(QString("底深 %1 m　 ·　 x ∈ [%2, %3] m").arg(draft.bottom()).arg(draft.left()).arg(draft.right()));
+    if(loading) return;
+    const bool raw=draft.preserve && !draft.legacy->editable;
+    if(raw) bottom->setText("复杂模型保留原边界，仅支持查看和计算");
+    else if(draft.bodies.empty()) bottom->setText("无异常体");
+    else {
+        auto box=draft.bodies.value(selected).outline().boundingRect();
+        bottom->setText(QString("底深 %1 m　·　x ∈ [%2, %3] m").arg(box.bottom()).arg(box.left()).arg(box.right()));
+    }
     auto snapshot=page==2?runner.solved:page==1?runner.meshed:nullptr;
+    auto &xs=snapshot?snapshot->model.xs:draft.xs;
+    if(xs!=stationXs) {
+        QSignalBlocker block(station);
+        stationXs=xs;station->clear();
+        for(int i=0;i<xs.size();++i) station->addItem(QString("测点 %1    x = %2 m").arg(i+1).arg(xs[i]));
+        station->setCurrentIndex(xs.size()/2);
+    }
+    auto error=draft.problem();
+    for(auto b:actions) b->setEnabled(!runner.busy() && error.isEmpty());
     bool fine=meshChoice->currentIndex()==0;
     bool stale=snapshot && !snapshot->matches(draft);
-    state->setProperty("stale",stale);
+    state->setProperty("stale",stale || !error.isEmpty());
     state->style()->unpolish(state);state->style()->polish(state);
     if(!page) {
-        state->setText("实时预览　·　平地矩形异常体");
-        details->setText(draft.description());
+        state->setText("实时预览　·　"+QString(draft.preserve?"原始分区":"参数化平地模型"));
+        auto summary=draft.description();
+        if(*std::max_element(draft.hz.cbegin(),draft.hz.cend())>10000)
+            summary+="　·　超过 10 kHz，MT 高频精度未验证";
+        details->setText(summary);
     } else if(!snapshot) {
         state->setText(page==1?"暂无网格":"暂无正演结果");
         details->clear();
@@ -218,14 +284,15 @@ void Window::refresh() {
         state->setText((stale?"参数已改变，以下为旧结果　·　":"当前模型　·　")+snapshot->model.description());
         auto &mesh=fine?snapshot->fine:snapshot->coarse;
         details->setText(page==1?QString("%1 个节点　·　%2 个三角形").arg(mesh.nodes.size()-1).arg(mesh.cells.size()):
-            QString("%1 条响应　·　移动鼠标读取对应频率的数值").arg(2*snapshot->model.stations*snapshot->model.hz.size()));
+            QString("%1 条响应　·　移动鼠标读取对应频率的数值").arg(2*snapshot->model.xs.size()*snapshot->model.hz.size()));
         state->setToolTip(snapshot->dir);
     }
+    if(!error.isEmpty()) state->setText((page && snapshot?"旧结果 · ":"")+error);
     plot->showData(page,draft,snapshot,fine,station->currentIndex());
 }
 
 void Window::busy(bool running) {
-    panel->setEnabled(!running);
+    file->setEnabled(!running);panel->setEnabled(!running);
     for(auto b:actions) b->setEnabled(!running);
     stop->setVisible(false);stop->setEnabled(true);
     bar->setVisible(running);
@@ -233,7 +300,7 @@ void Window::busy(bool running) {
 }
 
 void Window::start(Action a) {
-    if(runner.busy()) return;
+    if(runner.busy() || !draft.problem().isEmpty()) return;
     requested=a;
     status->setStyleSheet("");
     busy(true);
@@ -250,4 +317,131 @@ void Window::closeEvent(QCloseEvent *event) {
     }
     if(QMessageBox::question(this,"正演正在运行","停止当前正演并保留已经完成的结果？",
         QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes) runner.stop();
+}
+
+void Window::updateParameter(int i,double v) {
+    if(!i) draft.layers[0].rho=v;
+    else if(selected>=0 && selected<draft.bodies.size()) {
+        auto &b=draft.bodies[selected];
+        switch(i) {
+        case 1:b.rho=v;break;
+        case 2:b.center=v;break;
+        case 3:b.width=v;break;
+        case 4:b.depth=v;break;
+        case 5:b.height=v;break;
+        case 6:b.angle=v;break;
+        }
+    }
+    refresh();
+}
+
+void Window::updatePanel() {
+    loading=true;
+    const bool raw=draft.preserve && !draft.legacy->editable;
+    bool has=!draft.bodies.empty();
+    if(!has || selected>=draft.bodies.size()) selected=0;
+    bodyChoice->clear();
+    for(int i=0;i<draft.bodies.size();++i) bodyChoice->addItem(QString("%1 · %2").arg(i+1).arg(draft.bodies[i].name()));
+    if(!has) bodyChoice->addItem("无异常体");
+    bodyChoice->setCurrentIndex(selected);
+    bodyChoice->setEnabled(has);
+    addBody->setEnabled(!draft.preserve);
+    removeBody->setEnabled(has && !draft.preserve);
+    layers->setText(QString("水平地层 · %1 层…").arg(draft.layers.size()));
+    layers->setVisible(!raw);
+    survey->setEnabled(!draft.preserve);
+    policy->setVisible(bool(draft.legacy));
+    policy->setEnabled(!raw);
+    policy->setCurrentIndex(draft.preserve?0:1);
+    fixed->setVisible(draft.preserve);
+    fixed->setChecked(draft.fixed);
+    Body b=has?draft.bodies[selected]:Body{};
+    bool rect=b.kind==Body::Rectangle,poly=b.kind==Body::Polygon,ellipse=b.kind==Body::Ellipse;
+    QStringList names={draft.layers.size()==1?"背景电阻率":"首层电阻率","异常体电阻率","中心位置 x",
+                       rect?"宽度":ellipse?"半轴 a":"半径",rect?"顶深":"中心深度",rect?"厚度":"半轴 b","旋转角"};
+    double values[]={draft.layers[0].rho,b.rho,b.center,b.width,b.depth,b.height,b.angle};
+    for(int i=0;i<7;++i) {
+        bool use=!raw && (i==0 || (has && (i==1 || (!poly && (i<5 || (i==5 && rect) || ellipse)))));
+        labels[i]->setText(names[i]);labels[i]->setVisible(use);fields[i]->setVisible(use);
+        fields[i]->setValue(values[i]);
+    }
+    vertices->setVisible(has && poly);
+    auto mm=std::minmax_element(draft.hz.cbegin(),draft.hz.cend());
+    surveySummary->setText(QString("%1 个测点　x = %2 至 %3 m\n高程 %4 m　·　%5 个频率\n%6 – %7 Hz　·　MT / TE + TM")
+        .arg(draft.xs.size()).arg(draft.xs.first()).arg(draft.xs.last()).arg(draft.elevation)
+        .arg(draft.hz.size()).arg(*mm.first).arg(*mm.second));
+    loading=false;refresh();
+}
+void Window::setModel(Model model,QString name) {
+    draft=std::move(model);selected=0;
+    title->setText(name.left(22)+"   /   MT");
+    setWindowTitle("TS2DInver   ·   "+name);
+    runner.generated.reset();runner.meshed.reset();runner.solved.reset();
+    folder->setEnabled(false);status->setText("就绪");status->setStyleSheet("");
+    page=0;updatePanel();showPage(0);plot->fit();
+}
+
+void Window::addMenus() {
+    auto menu=new QMenu(file);file->setMenu(menu);
+    menu->addAction("打开模型文件…",this,[this]{openFile(false);});
+    menu->addAction("打开项目目录…",this,[this]{openFile(true);});
+    menu->addAction("参数另存为…",this,[this]{saveModel();});
+    menu->addSeparator();
+    menu->addAction("默认 lowblock",this,[this]{setModel(defaults,"lowblock");});
+    menu->addAction("均匀半空间",this,[this]{
+        Model m=defaults;m.bodies.clear();setModel(m,"均匀半空间");
+    });
+    menu->addAction("三层模型",this,[this]{
+        Model m=defaults;m.bodies.clear();m.layers={{100,300},{10,500},{500,0}};setModel(m,"三层模型");
+    });
+    auto shapes=new QMenu(addBody);addBody->setMenu(shapes);
+    QStringList names={"矩形","圆形","旋转椭圆","三角形","凸多边形"};
+    for(int i=0;i<names.size();++i) shapes->addAction(names[i],this,[this,i]{
+        auto span=draft.xs.last()-draft.xs.first();
+        double unit=qMax(3.,std::round(span/20));
+        double cx=std::round((draft.xs.first()+draft.xs.last())/2);
+        double depth=std::max(2*unit,5.);
+        for(auto &item:draft.bodies) depth=std::max(depth,std::ceil(item.outline().boundingRect().bottom()+2*unit));
+        double interface=0;
+        for(auto layer:draft.layers) interface+=layer.thickness;
+        depth=std::max(depth,std::ceil(interface+2*unit));
+        Body b;b.center=cx;b.depth=depth;b.width=2*unit;b.height=unit;
+        if(i==1) { b.kind=Body::Circle;b.width=unit; }
+        if(i==2) { b.kind=Body::Ellipse;b.angle=30; }
+        if(i>=3) {
+            b.kind=Body::Polygon;
+            b.vertices={{cx-unit,depth},{cx,depth+unit},{cx+unit,depth}};
+            if(i==4) b.vertices<<QPointF(cx+std::ceil(unit/2),depth-unit)<<QPointF(cx-std::ceil(unit/2),depth-unit);
+        }
+        draft.bodies<<b;selected=draft.bodies.size()-1;
+        updatePanel();showPage(0);plot->fit();
+    });
+}
+
+void Window::openFile(bool directory) {
+    auto path=directory?QFileDialog::getExistingDirectory(this,"选择含输入文件的项目目录"):
+        QFileDialog::getOpenFileName(this,"选择模型文件",{},"模型 (2D_model.txt *.poly)");
+    if(path.isEmpty()) return;
+    auto load=[&](QString p){
+        auto model=Model::open(p);auto info=QFileInfo(p);
+        setModel(model,info.isDir()?info.fileName():info.fileName()=="2D_model.txt"?info.dir().dirName():info.completeBaseName());
+    };
+    try {load(path);}
+    catch(const std::exception &e) {
+        auto message=QString::fromUtf8(e.what());
+        auto folder=QFileInfo(path).absolutePath();
+        if(path.endsWith(".poly",Qt::CaseInsensitive) && QFile::exists(folder+"/2D_model.txt") &&
+           QMessageBox::question(this,"旧模型无法直接读取",message+"\n是否改用同目录的参数文件重新生成？原加密设置将不再沿用。")==QMessageBox::Yes) {
+            try {load(folder);return;} catch(const std::exception &other) {message=QString::fromUtf8(other.what());}
+        } else if(path.endsWith(".poly",Qt::CaseInsensitive) && QFile::exists(folder+"/2D_model.txt")) return;
+        QMessageBox::warning(this,"打开失败",message);
+    }
+}
+void Window::saveModel() {
+    auto path=QFileDialog::getSaveFileName(this,"新建参数目录（输入新目录名）",{}, {},nullptr,QFileDialog::DontConfirmOverwrite);
+    if(path.isEmpty()) return;
+    try {
+        ensure(!QFileInfo::exists(path),"请选择未使用的目录名，不覆盖原有文件");
+        draft.write(path);status->setText("参数已另存");status->setToolTip(path);
+    } catch(const std::exception &e) {QMessageBox::warning(this,"保存失败",QString::fromUtf8(e.what()));}
 }

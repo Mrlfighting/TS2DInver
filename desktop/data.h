@@ -4,21 +4,42 @@
 #include <QVector>
 #include <array>
 
+#include <QPolygonF>
+#include <memory>
+
+struct Layer { double rho=100, thickness=0; };
+struct Body {
+    enum Kind { Rectangle, Circle, Ellipse, Polygon } kind=Rectangle;
+    double rho=10, center=0, depth=450, width=1000, height=200, angle=0;
+    QPolygonF vertices;
+    // Rectangle: top depth, width, height. Curved body: center depth, semi-axes.
+    QPolygonF outline() const;
+    QString name() const;
+    static Body polygon(QPolygonF points,double rho);
+};
+
+struct Legacy;
 struct Model {
-    double background, resistivity, center, width, depth, thickness;
-    int stations;
-    double start, spacing;
-    QVector<double> hz;
-    double x(int i) const { return start + i * spacing; }
-    double left() const { return center - width / 2; }
-    double right() const { return center + width / 2; }
-    double bottom() const { return depth + thickness; }
+    QVector<Layer> layers{{}};
+    QVector<Body> bodies;
+    QVector<double> xs,hz;
+    double elevation=0;
+    std::shared_ptr<const Legacy> legacy;
+    bool preserve=false;
+    bool fixed=false;
     QString description() const;
-    QByteArray input() const;
+    QString problem() const;
+    bool sameGeometry(const Model &other) const;
+    QByteArray input(bool geometryOnly=false) const;
+    QByteArray frequencyFile() const;
     static Model read(const QString &dir);
+    static Model open(const QString &path);
     void write(const QString &dir) const;
 };
 
+QByteArray readFile(const QString &path);
+void saveFile(const QString &path,const QByteArray &bytes);
+QVector<double> frequencies(const QString &path);
 struct Mesh {
     QVector<QPointF> nodes;  // one-based IDs, positive depth for display
     QVector<std::array<int,3>> cells;

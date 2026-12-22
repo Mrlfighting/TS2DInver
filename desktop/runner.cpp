@@ -1,4 +1,5 @@
 #include "runner.h"
+#include "legacy.h"
 #include <QDir>
 #include <QDateTime>
 #include <QRegularExpression>
@@ -29,21 +30,42 @@ void Runner::start(Action action,const Model &model) {
         model.write(root+"/input");
         log.setFileName(root+"/run.log");
         ensure(log.open(QFile::WriteOnly),"无法保存运行日志");
-        // Only use complete products from this session with the exact input snapshot.
-        const bool reuseMesh=target==Action::Forward && meshed && meshed->matches(model);
-        auto source=reuseMesh?meshed:generated;
-        if(action!=Action::Generate && source && source->matches(model)) {
-            QStringList files={"2D_model.poly","model_attribute.poly","model_refinement.poly",
-                               "frequency.txt","inversion_settings.txt"};
-            if(reuseMesh) files << "inversion.node" << "inversion.ele" << "inversion.neigh"
-                                << "forward.node" << "forward.ele";
+        const bool exact=meshed && meshed->matches(model);
+        const bool materialOnly=model.preserve && model.fixed && meshed &&
+            meshed->model.sameGeometry(model) && meshed->model.hz==model.hz;
+        const bool reuse=action==Action::Forward && (exact || materialOnly);
+        const bool existing=action==Action::Forward && !reuse && model.preserve && model.fixed &&
+            model.input(true)==model.legacy->original.input(true) && model.hz==model.legacy->original.hz &&
+            QFile::exists(model.legacy->source+"/forward.node");
+        const bool cached=action!=Action::Generate && generated && generated->matches(model);
+        if(model.preserve || reuse || cached) {
+            const QString source=model.preserve?root+"/input":reuse?meshed->dir:generated->dir;
             ensure(QDir().mkdir(current->dir),"无法创建工作目录");
-            for(const auto &f:files)
-                ensure(QFile::copy(source->dir+'/'+f,current->dir+'/'+f),"复用失败，请重新生成文件 "+f);
-            if(reuseMesh) {
+            auto copy=[&](QString from,QString f){
+                ensure(QFile::copy(from+'/'+f,current->dir+'/'+f),"无法复用 "+f+"，请重新剖分");
+            };
+            for(QString f:{"2D_model.poly","model_attribute.poly","model_refinement.poly",
+                           "frequency.txt","inversion_settings.txt"}) copy(source,f);
+            if(model.preserve) log.write("Preserving regional settings\n");
+            generated=current;
+            if(action==Action::Generate) return finish(true,"模型文件已生成");
+            if(reuse || existing) {
+                QString meshDir=reuse?meshed->dir:model.legacy->source;
                 log.write("Reusing mesh\n");
-                current->fine=source->fine;
-                current->coarse=source->coarse;
+                for(QString f:{"inversion.node","inversion.ele","forward.node","forward.ele"}) copy(meshDir,f);
+                if(QFile::exists(meshDir+"/inversion.neigh")) copy(meshDir,"inversion.neigh");
+                current->fine=Mesh::read(current->dir+"/forward");
+                current->coarse=Mesh::read(current->dir+"/inversion");
+                if(existing) {
+                    for(auto mesh:{&current->fine,&current->coarse}) {
+                        auto &nodes=model.legacy->points;
+                        ensure(mesh->nodes.size()>nodes.size(),"网格与原始模型节点不匹配");
+                        for(int j=0;j<nodes.size();++j)
+                            ensure(QLineF(mesh->nodes[j+1],QPointF(nodes[j][1].toDouble(),-nodes[j][2].toDouble())).length()<1e-4,
+                                   "网格与原始模型坐标不匹配，请取消固定网格");
+                    }
+                }
+                meshed=current;
                 launch(Action::Forward);
             } else launch(Action::Mesh);
         } else launch(Action::Generate);

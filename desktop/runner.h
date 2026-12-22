@@ -12,7 +12,8 @@ struct Run {
     Mesh coarse, fine;
     Responses responses;
     bool matches(const Model &other) const {
-        return model.input()==other.input() && model.hz==other.hz;
+        return model.preserve==other.preserve && (!model.preserve || model.legacy==other.legacy) &&
+               model.input()==other.input() && model.hz==other.hz;
     }
 };
 
