@@ -117,8 +117,17 @@ Model Model::open(const QString &path) {
     return Legacy::read(path);
 }
 
+void Model::readMethod(const QString &dir) {
+    const auto path=dir+"/ts2d-method.txt";
+    if(!QFile::exists(path)) return;
+    auto saved=readFile(path).trimmed();
+    ensure(saved=="MT" || saved=="AMT","不支持的测量方法");
+    method=saved=="AMT"?Method::AMT:Method::MT;
+}
+
 Model Model::read(const QString &dir) {
     Model m;
+    m.readMethod(dir);
     m.layers.clear();
     auto freq=dir+"/f.poly";
     m.hz=frequencies(QFile::exists(freq)?freq:dir+"/frequency.txt");
@@ -276,6 +285,8 @@ QByteArray Model::frequencyFile() const {
 void Model::write(const QString &dir) const {
     auto err=problem(); ensure(err.isEmpty(),err);
     ensure(QDir().mkpath(dir),"无法创建目录 "+dir);
+    // AMT uses the same MT equations. Only the desktop needs this label.
+    if(method==Method::AMT) saveFile(dir+"/ts2d-method.txt","AMT\n");
     if(preserve) { legacy->write(*this,dir);return; }
     saveFile(dir+"/2D_model.txt",input());
     saveFile(dir+"/f.poly",frequencyFile());

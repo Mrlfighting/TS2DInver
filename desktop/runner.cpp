@@ -30,6 +30,7 @@ void Runner::start(Action action,const Model &model) {
         model.write(root+"/input");
         log.setFileName(root+"/run.log");
         ensure(log.open(QFile::WriteOnly),"无法保存运行日志");
+        log.write(("Survey: "+model.methodName()+" | solver: MT / TEM | displacement: 0\n").toUtf8());
         const bool exact=meshed && meshed->matches(model);
         const bool materialOnly=model.preserve && model.fixed && meshed &&
             meshed->model.sameGeometry(model) && meshed->model.hz==model.hz;
@@ -83,7 +84,7 @@ void Runner::launch(Action action) {
     case Action::Generate:
         exe="modelgen.exe";
         args={"--simulation",root+"/input",current->dir};
-        progress("正在生成 MT 模型文件",0);
+        progress("正在生成 "+current->model.methodName()+" 模型文件",0);
         break;
     case Action::Mesh: {
         exe="mesh.exe";

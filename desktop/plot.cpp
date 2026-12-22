@@ -27,22 +27,27 @@ Plot::Plot(QWidget *parent): QWidget(parent) {
     setMinimumSize(430,295);
     setMouseTracking(true);
 }
-void Plot::showData(int view,Model draft,std::shared_ptr<const Run> snapshot,bool useFine,int point) {
+void Plot::showData(int view,const Model &draft,std::shared_ptr<const Run> snapshot,bool useFine,
+                    int point,int frequency,int quantity,bool interpolate) {
+    const bool newMap=view==3 && (page!=3 || run!=snapshot);
+    if(newMap || field!=quantity || smooth!=interpolate) raster={};
+    field=quantity;smooth=interpolate;
     bool reset=page!=view || run!=snapshot;
     page=view; fine=useFine; station=point;
     run=std::move(snapshot);
     m=run?run->model:draft;
     if(reset) fit();
-    if(page==2 && run) {
-        if(reset || index>=m.hz.size()) index=std::min(5,int(m.hz.size()-1));
+    if(page>=2 && run) {
+        if(newMap) gridMap.prepare(m,run->responses);
+        chosen=index=frequency;
         showValues();
     } else if(readout) readout(page!=0 && !run?"": "滚轮缩放　拖动平移　双击复位");
-    setCursor(page==2?Qt::CrossCursor:Qt::OpenHandCursor);
+    setCursor(page>=2?Qt::CrossCursor:Qt::OpenHandCursor);
     update();
 }
 void Plot::fit(bool all) { entire=all; magnification=1; offset={}; update(); }
 void Plot::zoom(double multiplier,QPointF anchor) {
-    if(page==2 || area.isEmpty()) return;
+    if(page>=2 || area.isEmpty()) return;
     if(anchor.isNull()) anchor=area.center();
     double next=std::clamp(magnification*multiplier,0.005,1.e6);
     auto cursor=anchor-area.center();
@@ -53,9 +58,13 @@ void Plot::zoom(double multiplier,QPointF anchor) {
 void Plot::wheelEvent(QWheelEvent *e) {
     if(area.contains(e->position())) zoom(std::pow(1.25,e->angleDelta().y()/120.),e->position());
 }
-void Plot::mouseDoubleClickEvent(QMouseEvent *) { fit(); }
+void Plot::mouseDoubleClickEvent(QMouseEvent *e) {
+    if(page==3 && e->button()==Qt::LeftButton) select(e->position(),true);
+    else if(page<2) fit();
+}
 void Plot::mousePressEvent(QMouseEvent *e) {
-    if(page!=2 && e->button()==Qt::LeftButton) {
+    if(page>=2 && e->button()==Qt::LeftButton) select(e->position(),false);
+    if(page<2 && e->button()==Qt::LeftButton) {
         dragging=true; down=e->position(); setCursor(Qt::ClosedHandCursor);
     }
 }
@@ -67,14 +76,9 @@ void Plot::mouseMoveEvent(QMouseEvent *e) {
         offset+=e->position()-down; down=e->position(); update();
     }
     if(page==2 && run) {
-        auto t=std::clamp((e->position().x()-area.left())/area.width(),0.,1.);
-        auto limits=std::minmax_element(m.hz.cbegin(),m.hz.cend());
-        double target=std::log(*limits.first)+t*std::log(*limits.second / *limits.first);
-        int k=0;
-        for(int i=1;i<m.hz.size();++i)
-            if(std::abs(std::log(m.hz[i])-target)<std::abs(std::log(m.hz[k])-target)) k=i;
+        int k=area.contains(e->position())?curveIndex(e->position().x()):chosen;
         if(k!=index) {index=k; showValues(); update();}
-    } else if(page!=2 && area.contains(e->position()) && readout) {
+    } else if(page<2 && area.contains(e->position()) && readout) {
         auto xy=transform.inverted().map(e->position());
         readout(QString("x  %1 m　深度  %2 m　 ·　滚轮缩放，拖动平移").arg(number(xy.x()),number(xy.y())));
     }
@@ -89,7 +93,10 @@ void Plot::paintEvent(QPaintEvent *) {
         return;
     }
     area=QRectF(rect()).adjusted(76,38,-35,-53);
-    if(page==2) curves(p); else section(p);
+    if(page==3) {
+        area=QRectF(rect()).adjusted(71,34,-111,-53);
+        map(p);
+    } else if(page==2) curves(p); else section(p);
 }
 
 void Plot::section(QPainter &p) {
@@ -192,7 +199,8 @@ void Plot::section(QPainter &p) {
 void Plot::showValues() {
     auto &pair=run->responses[station][index];
     auto fmt=[](const Value &v){return QString("%1 Ω·m  /  %2°").arg(v.rho,0,'f',3).arg(v.phase,0,'f',3);};
-    if(readout) readout(QString("%1 Hz     TE  %2      TM  %3").arg(number(m.hz[index]),fmt(pair[0]),fmt(pair[1])));
+    if(readout) readout(QString("%1 Hz     TE  %2      TM  %3").arg(
+        QString::number(m.hz[index],'g',10),fmt(pair[0]),fmt(pair[1])));
 }
 
 void Plot::curves(QPainter &p) {
@@ -241,4 +249,88 @@ void Plot::curves(QPainter &p) {
         }
     }
     p.setPen(subtle);label(p,area.center().x(),height()-13,"频率 (Hz)");
+}
+
+int Plot::curveIndex(double x) const {
+    auto t=std::clamp((x-area.left())/area.width(),0.,1.);
+    auto limits=std::minmax_element(m.hz.cbegin(),m.hz.cend());
+    double target=std::log(*limits.first)+t*std::log(*limits.second / *limits.first);
+    int k=0;
+    for(int i=1;i<m.hz.size();++i)
+        if(std::abs(std::log(m.hz[i])-target)<std::abs(std::log(m.hz[k])-target)) k=i;
+    return k;
+}
+
+void Plot::select(QPointF point,bool openCurves) {
+    if(!run || !area.contains(point) || !pick) return;
+    if(page==3) {
+        QPointF uv((point.x()-area.left())/area.width(),(point.y()-area.top())/area.height());
+        const auto sample=gridMap.nearest(uv);
+        pick(sample.first,sample.second,openCurves);
+    } else if(page==2) pick(station,curveIndex(point.x()),false);
+}
+
+void Plot::leaveEvent(QEvent *) {
+    if(page==2 && run && index!=chosen) {index=chosen;showValues();update();}
+}
+
+void Plot::map(QPainter &p) {
+    const double l=area.left(),t=area.top(),w=area.width(),h=area.height();
+    const QSize pixels=(area.size()*devicePixelRatioF()).toSize();
+    if(raster.size()!=pixels) raster=gridMap.render(pixels,run->responses,field,smooth);
+    p.drawImage(area,raster);
+    auto screen=[&](int s,int f) {
+        const auto q=gridMap.position(s,f);
+        return QPointF(l+w*q.x(),t+h*q.y());
+    };
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(ink);
+    label(p,l,16,"频率 (Hz)",Qt::AlignLeft);
+    const QString unit=field>=2?"相位 (°)":w<310?"视电阻率 (Ω·m)":"视电阻率 (Ω·m，对数色标)";
+    label(p,area.right(),16,QString(field%2?"TM   ":"TE   ")+unit,Qt::AlignRight);
+    label(p,area.center().x(),height()-13,"测点位置 x (m)");
+    // Axes and hit testing use the same physical coordinates, also for irregular sampling.
+    const double x0=gridMap.minX(),x1=gridMap.maxX(),step=interval((x1-x0)*68/w);
+    p.setPen(subtle);
+    for(double u=std::ceil(x0/step)*step;u<=x1;u+=step) {
+        double x=l+w*(u-x0)/(x1-x0);
+        p.drawLine(QPointF(x,area.bottom()),QPointF(x,area.bottom()+5));
+        label(p,x,area.bottom()+17,number(u));
+    }
+    const double top=gridMap.maxLogHz(),bottom=gridMap.minLogHz();
+    auto tick=[&](double y,double f){
+        p.drawLine(QPointF(l-4,y),QPointF(l,y));label(p,l-7,y,number(f),Qt::AlignRight);
+    };
+    if(m.hz.size()==1) tick(area.center().y(),m.hz.first());
+    else {
+        double gap=interval((top-bottom)*36/h);
+        for(double e=std::ceil(bottom/gap)*gap;e<=top;e+=gap)
+            tick(t+h*(top-e)/(top-bottom),std::pow(10.,e));
+    }
+    for(int s=0;s<m.xs.size();++s) {
+        double x=screen(s,0).x();
+        p.setPen(s==station?QPen(ink,2.5):QPen(subtle,1));
+        p.drawLine(QPointF(x,t-5),QPointF(x,t-1));
+    }
+    QRectF bar(area.right()+18,t,12,h);
+    QLinearGradient gradient(bar.bottomLeft(),bar.topLeft());
+    for(int i=0;i<=8;++i) gradient.setColorAt(i/8.,QColor::fromRgb(gridMap.color(i/8.)));
+    p.fillRect(bar,gradient);
+    p.setPen(subtle);
+    int steps=h<250?4:6;
+    for(int i=0;i<=steps;++i) {
+        double f=double(i)/steps;
+        label(p,bar.right()+4,bar.bottom()-f*h,QString::number(gridMap.legend(field,f),'g',5),Qt::AlignLeft);
+    }
+    // The marker always lands on an actual CSV record, even in interpolated mode.
+    auto pt=screen(station,index);
+    p.save();
+    p.setClipRect(area);
+    p.setPen(QPen(QColor(20,40,60,155),1,Qt::DashLine));
+    p.drawLine(QPointF(l,pt.y()),QPointF(area.right(),pt.y()));
+    p.drawLine(QPointF(pt.x(),t),QPointF(pt.x(),area.bottom()));
+    p.restore();
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(ink,4));p.drawEllipse(pt,5,5);
+    p.setPen(QPen(Qt::white,2));p.drawEllipse(pt,5,5);
 }

@@ -11,6 +11,7 @@ class QProgressBar;
 class Window : public QMainWindow {
 public:
     explicit Window(const QString &root);
+    void openResult(const QString &csv);
 protected:
     void closeEvent(QCloseEvent *event) override;
 private:
@@ -21,7 +22,11 @@ private:
     QPushButton *addBody,*removeBody,*vertices,*layers,*survey,*file;
     QCheckBox *fixed;
     QComboBox *bodyChoice,*policy;
-    QVector<double> stationXs;
+    QVector<double> stationXs,frequenciesHz;
+    QComboBox *method,*frequency,*quantity;
+    QCheckBox *smooth;
+    QWidget *mapOptions;
+    QString openedFolder;
     std::array<QLabel*,7> labels{};
     int selected=0;
     bool loading=false;
@@ -37,7 +42,8 @@ private:
     QProgressBar *bar;
     QPushButton *fold,*stop,*folder,*all;
     std::array<QDoubleSpinBox*,7> fields{};
-    std::array<QPushButton*,3> tabs{},actions{};
+    std::array<QPushButton*,4> tabs{};
+    std::array<QPushButton*,3> actions{};
     int page=0;
     Action requested{};
     void showPage(int i);

@@ -41,7 +41,7 @@ QPushButton:pressed { background:#d6eaec; }
 QPushButton:focus, QDoubleSpinBox:focus, QComboBox:focus { border:1px solid #00858b; }
 QPushButton#primary { color:white; background:#00787e; border-color:#00787e; font-weight:600; padding:8px 18px; }
 QPushButton#primary:hover { background:#006068; }
-QPushButton#nav { border:none; border-radius:0; border-bottom:3px solid transparent; color:#52687e; padding:13px 17px; }
+QPushButton#nav { border:none; border-radius:0; border-bottom:3px solid transparent; color:#52687e; padding:13px 11px; }
 QPushButton#nav:checked { border-bottom-color:#00787e; color:#006c71; font-weight:600; background:#eff8f8; }
 QPushButton:disabled, QPushButton#primary:disabled { color:#8798a6; background:#e7edf1; border-color:#dce3e8; }
 QProgressBar { background:#d5e1e7; border:0; border-radius:3px; max-height:6px; }
@@ -73,14 +73,27 @@ Window::Window(const QString &root)
     auto nav=new QHBoxLayout(header);
     nav->setContentsMargins(20,0,16,0); nav->setSpacing(4);
     text(nav,"TS2DInver","brand");
-    QStringList names={"01   模型剖面","02   嵌套网格","03   正演曲线"};
-    for(int i=0;i<3;++i) {
+    QStringList names={"01   模型剖面","02   嵌套网格","03   正演曲线","04   拟断面"};
+    for(int i=0;i<names.size();++i) {
         tabs[i]=button(nav,names[i],"nav");
         tabs[i]->setCheckable(true);
         connect(tabs[i],&QPushButton::clicked,this,[this,i]{showPage(i);});
     }
     nav->addStretch();
-    title=text(nav,"lowblock　 /　 MT");
+    title=text(nav,"lowblock");
+    title->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    nav->setStretch(nav->count()-1,2);
+    title->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
+    method=new QComboBox;
+    method->setObjectName("method");method->addItems({"MT","AMT"});
+    method->setToolTip("MT 和 AMT 均使用 MT 求解器，关闭位移电流。切换时保留已设频点。");
+    nav->addWidget(method);
+    connect(method,&QComboBox::currentIndexChanged,this,[this](int i){
+        if(loading) return;
+        draft.method=i?Method::AMT:Method::MT;
+        updatePanel();
+        status->setText(i?"已保留频点，可在「频率」中填入 AMT 示例":"已保留当前频点");
+    });
     file=button(nav,"项目");
     layout->addWidget(header);
     auto body=new QHBoxLayout;
@@ -129,7 +142,7 @@ Window::Window(const QString &root)
     left->addWidget(rule);
     auto inputs=new QHBoxLayout;
     survey=button(inputs,"测点…");
-    auto frequency=button(inputs,"频率…");
+    auto editHz=button(inputs,"频率…");
     left->addLayout(inputs);
     surveySummary=text(left,"");surveySummary->setWordWrap(true);
     policy=new QComboBox;
@@ -166,7 +179,7 @@ Window::Window(const QString &root)
     };
     connect(layers,&QPushButton::clicked,this,[edit]{edit(Edit::Layers);});
     connect(vertices,&QPushButton::clicked,this,[edit]{edit(Edit::Vertices);});
-    connect(frequency,&QPushButton::clicked,this,[edit]{edit(Edit::Frequency);});
+    connect(editHz,&QPushButton::clicked,this,[edit]{edit(Edit::Frequency);});
     connect(survey,&QPushButton::clicked,this,[edit]{edit(Edit::Survey);});
     left->addStretch();
     panel->setMinimumWidth(300);
@@ -191,7 +204,28 @@ Window::Window(const QString &root)
     tools->addWidget(meshChoice);
     station=new QComboBox;
     station->setObjectName("station");
+    station->setMinimumContentsLength(9);
+    station->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    station->setMinimumWidth(186);station->setMaximumWidth(250);
     tools->addWidget(station);
+    frequency=new QComboBox;
+    frequency->setObjectName("frequency");
+    frequency->setMinimumWidth(115);frequency->setMaximumWidth(175);
+    tools->addWidget(frequency);
+    mapOptions=new QWidget;
+    auto mapRow=new QHBoxLayout(mapOptions);
+    mapRow->setContentsMargins(0,0,0,0);
+    quantity=new QComboBox;
+    quantity->setObjectName("quantity");
+    quantity->addItems({"TE · 视电阻率","TM · 视电阻率","TE · 相位","TM · 相位"});
+    mapRow->addWidget(quantity);
+    smooth=new QCheckBox("平滑显示");
+    smooth->setObjectName("smooth");
+    smooth->setChecked(true);
+    smooth->setToolTip("只对颜色做插值。关闭后按邻近采样格显示，读数始终来自正演文件。");
+    mapRow->addWidget(smooth);mapRow->addStretch();
+    text(mapRow,"高频在上 · 对数频率轴");
+    right->addWidget(mapOptions);
     zoomTools=new QWidget;
     auto z=new QHBoxLayout(zoomTools);z->setContentsMargins(0,0,0,0);
     auto minus=button(z,"−");auto plus=button(z,"＋");
@@ -201,6 +235,7 @@ Window::Window(const QString &root)
     state->setWordWrap(true);
     details=text(right,""); details->setWordWrap(true);
     plot=new Plot;
+    plot->setObjectName("plot");
     right->addWidget(plot,1);
     readout=text(right,"","readout");readout->setWordWrap(true);
     plot->readout=[this](QString s){readout->setText(s);readout->setVisible(!s.isEmpty());};
@@ -210,6 +245,14 @@ Window::Window(const QString &root)
     connect(all,&QPushButton::clicked,this,[this]{plot->fit(true);});
     connect(meshChoice,&QComboBox::currentIndexChanged,this,[this]{refresh();});
     connect(station,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+    connect(frequency,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+    connect(quantity,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+    connect(smooth,&QCheckBox::toggled,this,[this]{refresh();});
+    plot->pick=[this](int s,int f,bool openCurve) {
+        QSignalBlocker a(station),b(frequency);
+        station->setCurrentIndex(s);frequency->setCurrentIndex(f);
+        if(openCurve) showPage(2); else refresh();
+    };
 
     auto footer=new QHBoxLayout;
     footer->setContentsMargins(16,0,16,0);layout->addLayout(footer);
@@ -218,7 +261,7 @@ Window::Window(const QString &root)
     footer->setStretch(0,1);
     bar=new QProgressBar;bar->setTextVisible(false);bar->setFixedWidth(95);footer->addWidget(bar);
     folder=button(footer,"运行目录");folder->setEnabled(false);
-    connect(folder,&QPushButton::clicked,this,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(runner.directory()));});
+    connect(folder,&QPushButton::clicked,this,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(openedFolder.isEmpty()?runner.directory():openedFolder));});
     stop=button(footer,"停止正演");
     connect(stop,&QPushButton::clicked,this,[this]{runner.stop();stop->setEnabled(false);});
     names={"生成模型","剖分网格","开始正演"};
@@ -240,10 +283,12 @@ Window::Window(const QString &root)
 
 void Window::showPage(int i) {
     page=i;
-    for(int j=0;j<3;++j) tabs[j]->setChecked(j==i);
+    for(int j=0;j<int(tabs.size());++j) tabs[j]->setChecked(j==i);
     meshChoice->setVisible(i==1);
-    station->setVisible(i==2);
-    zoomTools->setVisible(i!=2);
+    station->setVisible(i>=2);
+    frequency->setVisible(i>=2);
+    mapOptions->setVisible(i==3);
+    zoomTools->setVisible(i<2);
     all->setVisible(i==1 || (draft.preserve && !draft.legacy->editable));
     refresh();
 }
@@ -257,14 +302,24 @@ void Window::refresh() {
         auto box=draft.bodies.value(selected).outline().boundingRect();
         bottom->setText(QString("底深 %1 m　·　x ∈ [%2, %3] m").arg(box.bottom()).arg(box.left()).arg(box.right()));
     }
-    auto snapshot=page==2?runner.solved:page==1?runner.meshed:nullptr;
-    auto &xs=snapshot?snapshot->model.xs:draft.xs;
-    if(xs!=stationXs) {
+    auto snapshot=page>=2?runner.solved:page==1?runner.meshed:nullptr;
+    const auto &display=snapshot?snapshot->model:draft;
+    const auto &xs=display.xs;
+    if(page>=2 && xs!=stationXs) {
         QSignalBlocker block(station);
         stationXs=xs;station->clear();
-        for(int i=0;i<xs.size();++i) station->addItem(QString("测点 %1    x = %2 m").arg(i+1).arg(xs[i]));
+        for(int i=0;i<xs.size();++i) station->addItem(QString("测点 %1  ·  %2 m").arg(i+1).arg(xs[i]));
         station->setCurrentIndex(xs.size()/2);
     }
+    if(page>=2 && display.hz!=frequenciesHz) {
+        QSignalBlocker block(frequency);
+        frequenciesHz=display.hz;frequency->clear();
+        for(double f:frequenciesHz) frequency->addItem(QString::number(f,'g',10)+" Hz");
+        int first=frequenciesHz.indexOf(10.);
+        frequency->setCurrentIndex(first<0?0:first);
+    }
+    station->setEnabled(bool(snapshot));frequency->setEnabled(bool(snapshot));
+    mapOptions->setEnabled(bool(snapshot));
     auto error=draft.problem();
     for(auto b:actions) b->setEnabled(!runner.busy() && error.isEmpty());
     bool fine=meshChoice->currentIndex()==0;
@@ -281,18 +336,21 @@ void Window::refresh() {
         state->setText(page==1?"暂无网格":"暂无正演结果");
         details->clear();
     } else {
-        state->setText((stale?"参数已改变，以下为旧结果　·　":"当前模型　·　")+snapshot->model.description());
+        auto source=stale?"参数已改变，以下为旧结果":display.method!=draft.method?"原计算方法":"当前模型";
+        state->setText(QString("%1　·　%2　·　%3").arg(source,display.methodName(),display.description()));
         auto &mesh=fine?snapshot->fine:snapshot->coarse;
         details->setText(page==1?QString("%1 个节点　·　%2 个三角形").arg(mesh.nodes.size()-1).arg(mesh.cells.size()):
-            QString("%1 条响应　·　移动鼠标读取对应频率的数值").arg(2*snapshot->model.xs.size()*snapshot->model.hz.size()));
+            page==3?QString("点选最近采样值，双击查看曲线　·　%1 × %2").arg(xs.size()).arg(display.hz.size()):
+            QString("%1 条响应　·　移动预览，单击选定频率").arg(2*xs.size()*display.hz.size()));
         state->setToolTip(snapshot->dir);
     }
     if(!error.isEmpty()) state->setText((page && snapshot?"旧结果 · ":"")+error);
-    plot->showData(page,draft,snapshot,fine,station->currentIndex());
+    plot->showData(page,draft,snapshot,fine,station->currentIndex(),frequency->currentIndex(),
+                   quantity->currentIndex(),smooth->isChecked());
 }
 
 void Window::busy(bool running) {
-    file->setEnabled(!running);panel->setEnabled(!running);
+    method->setEnabled(!running);file->setEnabled(!running);panel->setEnabled(!running);
     for(auto b:actions) b->setEnabled(!running);
     stop->setVisible(false);stop->setEnabled(true);
     bar->setVisible(running);
@@ -301,6 +359,7 @@ void Window::busy(bool running) {
 
 void Window::start(Action a) {
     if(runner.busy() || !draft.problem().isEmpty()) return;
+    openedFolder.clear();
     requested=a;
     status->setStyleSheet("");
     busy(true);
@@ -337,6 +396,7 @@ void Window::updateParameter(int i,double v) {
 
 void Window::updatePanel() {
     loading=true;
+    method->setCurrentIndex(draft.method==Method::AMT?1:0);
     const bool raw=draft.preserve && !draft.legacy->editable;
     bool has=!draft.bodies.empty();
     if(!has || selected>=draft.bodies.size()) selected=0;
@@ -367,14 +427,15 @@ void Window::updatePanel() {
     }
     vertices->setVisible(has && poly);
     auto mm=std::minmax_element(draft.hz.cbegin(),draft.hz.cend());
-    surveySummary->setText(QString("%1 个测点　x = %2 至 %3 m\n高程 %4 m　·　%5 个频率\n%6 – %7 Hz　·　MT / TE + TM")
+    surveySummary->setText(QString("%1 个测点　x = %2 至 %3 m\n高程 %4 m　·　%5 个频率\n%6 – %7 Hz　·　%8 / TE + TM")
         .arg(draft.xs.size()).arg(draft.xs.first()).arg(draft.xs.last()).arg(draft.elevation)
-        .arg(draft.hz.size()).arg(*mm.first).arg(*mm.second));
+        .arg(draft.hz.size()).arg(*mm.first).arg(*mm.second).arg(draft.methodName()));
     loading=false;refresh();
 }
 void Window::setModel(Model model,QString name) {
     draft=std::move(model);selected=0;
-    title->setText(name.left(22)+"   /   MT");
+    openedFolder.clear();
+    title->setText(name.left(15));title->setToolTip(name);
     setWindowTitle("TS2DInver   ·   "+name);
     runner.generated.reset();runner.meshed.reset();runner.solved.reset();
     folder->setEnabled(false);status->setText("就绪");status->setStyleSheet("");
@@ -385,14 +446,20 @@ void Window::addMenus() {
     auto menu=new QMenu(file);file->setMenu(menu);
     menu->addAction("打开模型文件…",this,[this]{openFile(false);});
     menu->addAction("打开项目目录…",this,[this]{openFile(true);});
+    menu->addAction("打开正演结果…",this,[this]{
+        auto csv=QFileDialog::getOpenFileName(this,"打开已完成任务的正演结果",{},"正演数据 (forward.csv)");
+        if(csv.isEmpty()) return;
+        try {openResult(csv);}
+        catch(const std::exception &e) {QMessageBox::warning(this,"无法读取正演结果",QString::fromUtf8(e.what()));}
+    });
     menu->addAction("参数另存为…",this,[this]{saveModel();});
     menu->addSeparator();
     menu->addAction("默认 lowblock",this,[this]{setModel(defaults,"lowblock");});
     menu->addAction("均匀半空间",this,[this]{
-        Model m=defaults;m.bodies.clear();setModel(m,"均匀半空间");
+        Model m=defaults;m.method=draft.method;m.bodies.clear();setModel(m,"均匀半空间");
     });
     menu->addAction("三层模型",this,[this]{
-        Model m=defaults;m.bodies.clear();m.layers={{100,300},{10,500},{500,0}};setModel(m,"三层模型");
+        Model m=defaults;m.method=draft.method;m.bodies.clear();m.layers={{100,300},{10,500},{500,0}};setModel(m,"三层模型");
     });
     auto shapes=new QMenu(addBody);addBody->setMenu(shapes);
     QStringList names={"矩形","圆形","旋转椭圆","三角形","凸多边形"};
@@ -444,4 +511,26 @@ void Window::saveModel() {
         ensure(!QFileInfo::exists(path),"请选择未使用的目录名，不覆盖原有文件");
         draft.write(path);status->setText("参数已另存");status->setToolTip(path);
     } catch(const std::exception &e) {QMessageBox::warning(this,"保存失败",QString::fromUtf8(e.what()));}
+}
+
+void Window::openResult(const QString &csv) {
+    ensure(!runner.busy(),"请等待当前任务完成");
+    auto output=QFileInfo(csv).absoluteDir();
+    ensure(output.dirName()=="output" && QFileInfo(csv).fileName()=="forward.csv",
+           "请选择已完成任务的 output/forward.csv");
+    auto dir=output.absoluteFilePath("..");
+    dir=QDir::cleanPath(dir);
+    const auto input=QDir::cleanPath(dir+"/../input");
+    bool desktop=QFileInfo(dir).fileName()=="case" && QDir(input).exists();
+    auto result=std::make_shared<Run>();
+    result->dir=dir;
+    result->model=Model::open(desktop?input:dir);
+    ensure(frequencies(dir+"/frequency.txt")==result->model.hz,"频率表与输入快照不一致");
+    result->responses=readResponses(csv,result->model);
+    // Loaded data may be inspected but must not seed the live solver's mesh cache.
+    setModel(result->model,desktop?QFileInfo(dir).absoluteDir().dirName():QDir(dir).dirName());
+    runner.solved=result;
+    openedFolder=dir;
+    folder->setEnabled(true);status->setText("已读取历史正演结果");
+    showPage(3);
 }

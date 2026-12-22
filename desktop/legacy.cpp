@@ -25,6 +25,7 @@ Model Legacy::read(const QString &path) {
     auto &old=*ptr;
     old.source=QFileInfo(path).absolutePath();
     auto &m=old.original;
+    m.readMethod(old.source);
     old.files["2D_model.poly"]=readFile(path);
     for(QString name:{"model_attribute.poly","model_refinement.poly","frequency.txt","inversion_settings.txt"})
         old.files[name]=readFile(old.source+"/"+name);

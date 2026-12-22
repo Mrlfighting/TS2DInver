@@ -19,7 +19,11 @@ struct Body {
 };
 
 struct Legacy;
+enum class Method { MT, AMT };
 struct Model {
+    Method method=Method::MT;
+    QString methodName() const {return method==Method::AMT?"AMT":"MT";}
+    void readMethod(const QString &dir);
     QVector<Layer> layers{{}};
     QVector<Body> bodies;
     QVector<double> xs,hz;

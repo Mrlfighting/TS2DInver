@@ -127,7 +127,7 @@ bool editTable(QWidget *parent,Model &model,Edit type,int selected) {
         for(double x:model.xs) rows.append(QStringList{str(x),str(model.elevation)});
         hint="按 x 递增排列。平地模型要求测点高程一致，导入时保留原值供核对。";
     } else if(freq) {
-        d.setWindowTitle("MT 频率");labels={"频率 (Hz)"};
+        d.setWindowTitle(model.methodName()+" 频率");labels={"频率 (Hz)"};
         for(double f:model.hz) rows.append(QStringList{str(f)});
         hint="保留输入顺序。每行一个正频率，不得重复。";
     } else if(layers) {
@@ -168,6 +168,14 @@ bool editTable(QWidget *parent,Model &model,Edit type,int selected) {
         auto z=survey?make("高程",model.elevation):nullptr;
         auto generate=new QPushButton(survey?"等距生成":"对数生成"); row->addWidget(generate);
         layout->addLayout(row);
+        if(freq && model.method==Method::AMT) {
+            auto preset=new QPushButton("填入 AMT 示例频率 · 10 – 10,000 Hz，31 个对数等距频点");
+            layout->addWidget(preset);
+            QObject::connect(preset,&QPushButton::clicked,&d,[start,step,count,generate]{
+                start->setText("10");step->setText("10000");count->setText("31");
+                generate->click();
+            });
+        }
         QObject::connect(generate,&QPushButton::clicked,&d,[&,start,step,count,z]{safe([&]{
             int n=count->text().toInt();
             ensure(n>=2 && n<=100000,"生成数量应在 2 至 100000 之间");
