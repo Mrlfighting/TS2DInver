@@ -4,8 +4,80 @@
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QUuid>
+#include <QSaveFile>
+#include <QTextStream>
+#include <cmath>
+#include <qt_windows.h>
+
+// Create each process inside the job so even a rapidly spawned Triangle is contained.
+#ifndef PROC_THREAD_ATTRIBUTE_JOB_LIST
+#define PROC_THREAD_ATTRIBUTE_JOB_LIST ProcThreadAttributeValue(13,FALSE,TRUE,FALSE)
+#endif
+struct TaskGroup {
+    HANDLE job=nullptr;
+    QByteArray storage;
+    STARTUPINFOEXW info{};
+    ~TaskGroup() {
+        if(info.lpAttributeList) DeleteProcThreadAttributeList(info.lpAttributeList);
+        if(job) CloseHandle(job);
+    }
+    void init() {
+        const QString error="无法为本次任务创建独立 Windows 作业";
+        job=CreateJobObjectW(nullptr,nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        ensure(job && SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits)),error);
+        SIZE_T bytes=0;
+        InitializeProcThreadAttributeList(nullptr,1,0,&bytes);
+        storage.resize(bytes);
+        auto list=reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+        ensure(InitializeProcThreadAttributeList(list,1,0,&bytes),error);
+        info.lpAttributeList=list;
+        ensure(UpdateProcThreadAttribute(list,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,&job,sizeof(job),nullptr,nullptr),error);
+    }
+    void attach(QProcess::CreateProcessArguments *args) {
+        info.StartupInfo=*args->startupInfo;
+        info.StartupInfo.cb=sizeof(info);
+        args->startupInfo=&info.StartupInfo;
+        args->flags|=EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;
+    }
+};
+
+void validateObserved(const QByteArray &data,const Model &model) {
+    QTextStream in(data);
+    const auto count=2LL*model.xs.size()*model.hz.size();
+    ensure(in.readLine().trimmed().toLongLong()==count,
+           QString("观测数据首行应为 %1，按 TE、TM 分组").arg(count));
+    for(qint64 i=0;i<count;++i) {
+        auto fields=in.readLine().simplified().split(' ');
+        bool a=false,b=false;
+        double rho=fields.value(0).toDouble(&a),phase=fields.value(1).toDouble(&b);
+        ensure(fields.size()==2 && a && b && std::isfinite(rho) && rho>0 && std::isfinite(phase) && phase!=0,
+               QString("观测文件第 %1 行需要正视电阻率和非零相位").arg(i+2));
+    }
+    ensure(in.readAll().trimmed().isEmpty(),"观测文件有多余记录");
+}
+
+static void replaceInCase(const QString &path,const QByteArray &data) {
+    QSaveFile file(path);
+    ensure(file.open(QFile::WriteOnly) && file.write(data)==data.size() && file.commit(),"写入失败 "+path);
+}
+
+Runner::~Runner() {
+    process.disconnect();
+    process.setCreateProcessArgumentsModifier({});
+    group.reset();
+    if(process.state()!=QProcess::NotRunning) process.waitForFinished(3000);
+}
+
+static void recordTask(const QString &root,Action action,const QByteArray &state) {
+    replaceInCase(root+"/task.txt",QByteArray::number(int(action))+" "+state+"\n");
+}
 
 Runner::Runner(QString bin,QString jobs):bin(bin),jobs(jobs) {
+    process.setCreateProcessArgumentsModifier([this](auto *args){group->attach(args);});
+    monitor.setInterval(500);
+    QObject::connect(&monitor,&QTimer::timeout,[this]{pollInversion();});
     process.setProcessChannelMode(QProcess::MergedChannels);
     auto env=QProcessEnvironment::systemEnvironment();
     env.insert("PATH",QDir::toNativeSeparators(bin)+";"+env.value("PATH"));
@@ -17,7 +89,7 @@ Runner::Runner(QString bin,QString jobs):bin(bin),jobs(jobs) {
     QObject::connect(&process,&QProcess::finished,[this](int c,QProcess::ExitStatus s){complete(c,s);});
 }
 
-void Runner::start(Action action,const Model &model) {
+void Runner::start(Action action,const Model &model,const QByteArray &observed) {
     if(busy()) return;
     stopped=false;
     target=action;
@@ -28,14 +100,24 @@ void Runner::start(Action action,const Model &model) {
     current->dir=root+"/case";
     try {
         model.write(root+"/input");
+        recordTask(root,action,"running");
+        if(action==Action::Invert && !observed.isEmpty()) {
+            validateObserved(observed,model);
+            saveFile(root+"/input/observed_data.txt",observed);
+        }
+        group=std::make_unique<TaskGroup>();
+        group->init();
         log.setFileName(root+"/run.log");
         ensure(log.open(QFile::WriteOnly),"无法保存运行日志");
         log.write(("Survey: "+model.methodName()+" | solver: MT / TEM | displacement: 0\n").toUtf8());
         const bool exact=meshed && meshed->matches(model);
         const bool materialOnly=model.preserve && model.fixed && meshed &&
             meshed->model.sameGeometry(model) && meshed->model.hz==model.hz;
-        const bool reuse=action==Action::Forward && (exact || materialOnly);
-        const bool existing=action==Action::Forward && !reuse && model.preserve && model.fixed &&
+        const bool solving=action==Action::Forward || action==Action::Invert;
+        const bool reuse=solving && (exact || materialOnly) && !meshed->archived &&
+            (action!=Action::Invert || QFile::exists(meshed->dir+"/inversion.neigh"));
+        const bool existing=solving && !reuse && model.preserve && model.fixed &&
+            (action!=Action::Invert || QFile::exists(model.legacy->source+"/inversion.neigh")) &&
             model.input(true)==model.legacy->original.input(true) && model.hz==model.legacy->original.hz &&
             QFile::exists(model.legacy->source+"/forward.node");
         const bool cached=action!=Action::Generate && generated && generated->matches(model);
@@ -48,7 +130,7 @@ void Runner::start(Action action,const Model &model) {
             for(QString f:{"2D_model.poly","model_attribute.poly","model_refinement.poly",
                            "frequency.txt","inversion_settings.txt"}) copy(source,f);
             if(model.preserve) log.write("Preserving regional settings\n");
-            generated=current;
+            if(target!=Action::Invert) generated=current;
             if(action==Action::Generate) return finish(true,"模型文件已生成");
             if(reuse || existing) {
                 QString meshDir=reuse?meshed->dir:model.legacy->source;
@@ -66,8 +148,8 @@ void Runner::start(Action action,const Model &model) {
                                    "网格与原始模型坐标不匹配，请取消固定网格");
                     }
                 }
-                meshed=current;
-                launch(Action::Forward);
+                if(target!=Action::Invert) meshed=current;
+                launch(target);
             } else launch(Action::Mesh);
         } else launch(Action::Generate);
     } catch(const std::exception &e) { finish(false,QString::fromUtf8(e.what())); }
@@ -99,8 +181,22 @@ void Runner::launch(Action action) {
         exe="forward.exe";
         progress("正在准备独立正演",0);
         break;
+    case Action::Invert: {
+        exe="iag.exe";
+        ensure(QFile::exists(current->dir+"/inversion.neigh"),"缺少反演邻接文件，请重新剖分");
+        auto source=root+"/input/observed_data.txt";
+        const bool observed=QFile::exists(source);
+        if(observed) ensure(QFile::copy(source,current->dir+"/observed_data.txt"),"无法复制观测文件");
+        replaceInCase(current->dir+"/inversion_settings.txt",
+            QByteArray("# inversion settings\n# method\nMT\n# mode\nTEM\n# phase\n1\n# observed\n")+
+            (observed?"1":"0")+"\n# noise\n0\n# initial\n0 0.5\n");
+        iterations=0;
+        progress("反演 · 准备初始模型",0);
+        monitor.start();
+        break;
     }
-    log.write(("\n> "+exe+" "+args.join(' ')+'\n').toUtf8());
+    }
+    log.write(("\n> "+exe+" "+args.join(' ').replace(root+"/","")+'\n').toUtf8());
     log.flush();
     process.start(bin+"/"+exe,args);
 }
@@ -124,23 +220,50 @@ void Runner::drain() {
     }
 }
 
+void Runner::pollInversion() {
+    if(!current || stopped) return;
+    QFile file(current->dir+"/RMS.txt");
+    if(!file.exists()) file.setFileName(current->dir+"/output/RMS.txt");
+    if(!file.open(QFile::ReadOnly) || file.size()>65536) return;
+    file.readLine();
+    int n=0;
+    QByteArray rms;
+    while(file.canReadLine()) {
+        auto row=file.readLine().simplified().split(' ');
+        bool ok=false;
+        double value=row.value(1).toDouble(&ok);
+        if(!ok || !std::isfinite(value) || value<0 || row.value(0).toInt()!=n+1) break;
+        ++n;
+        rms=row[1];
+    }
+    if(n<=iterations) return;
+    iterations=n;
+    progress(QString("反演 · 已完成 %1 / 30 轮 · RMS %2").arg(n).arg(QString::fromLatin1(rms)),100*n/30);
+}
+
 void Runner::complete(int code,QProcess::ExitStatus status) {
     drain();
-    if(stopped) return finish(false,"正演已停止，本次结果未完成");
+    if(stopped) return finish(false,"任务已停止，本次结果未完成");
     if(code || status!=QProcess::NormalExit)
         return finish(false,QString("运行失败（%1），请查看 run.log").arg(code));
     try {
         if(stage==Action::Generate) {
-            generated=current;
+            if(target!=Action::Invert) generated=current;
             if(target==stage) return finish(true,"模型文件已生成");
             launch(Action::Mesh);
         } else if(stage==Action::Mesh) {
             current->coarse=Mesh::read(current->dir+"/inversion");
             current->fine=Mesh::read(current->dir+"/forward");
-            meshed=current;
+            if(target!=Action::Invert) meshed=current;
             if(target==stage) return finish(true,"嵌套网格已生成");
-            launch(Action::Forward);
+            launch(target);
         } else {
+            if(stage==Action::Invert) {
+                pollInversion();
+                ensure(iterations==30 && QFile::exists(current->dir+"/output/RMS.txt"),
+                       "反演未生成完整的 30 轮 RMS 记录，请检查运行目录");
+                return finish(true,"反演完成 · 30 轮 · 请打开反演目录");
+            }
             current->responses=readResponses(current->dir+"/output/forward.csv",current->model);
             solved=current;
             finish(true,"独立正演完成");
@@ -149,9 +272,17 @@ void Runner::complete(int code,QProcess::ExitStatus status) {
 }
 
 void Runner::stop() {
-    if(canStop()) { stopped=true; process.kill(); }
+    if(!canStop()) return;
+    stopped=true;
+    if(!group || !TerminateJobObject(group->job,1)) process.kill();
 }
 void Runner::finish(bool ok,QString message) {
+    monitor.stop();
+    group.reset();
+    if(QDir(root).exists()) {
+        try { recordTask(root,target,ok?"complete":stopped?"stopped":"failed"); }
+        catch(const std::exception &e) { message+=" · "+QString::fromUtf8(e.what()); }
+    }
     if(log.isOpen()) {
         log.write(("\n"+message+"\n").toUtf8());
         log.close();

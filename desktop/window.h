@@ -1,5 +1,7 @@
 #pragma once
 #include "plot.h"
+#include "project.h"
+class QSystemTrayIcon;
 #include <QMainWindow>
 
 class QLabel;
@@ -16,6 +18,20 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 private:
     Runner runner;
+    Project project;
+    QString temporaryJobs;
+    QSystemTrayIcon *tray=nullptr;
+    bool background=false,exitAfterStop=false;
+    void setupTray();
+    void restoreWindow();
+    void notifyFinished(bool ok,const QString &message);
+    bool confirmInversion(QByteArray &observed);
+    void projectMenu(QMenu *menu);
+    bool saveProject(bool copy=false);
+    void openProject(const QString &dir);
+    void openHistory();
+    void packProject();
+    void importProject();
     Model defaults, draft;
     Plot *plot;
     QLabel *title,*surveySummary;
@@ -43,7 +59,7 @@ private:
     QPushButton *fold,*stop,*folder,*all;
     std::array<QDoubleSpinBox*,7> fields{};
     std::array<QPushButton*,4> tabs{};
-    std::array<QPushButton*,3> actions{};
+    std::array<QPushButton*,4> actions{};
     int page=0;
     Action requested{};
     void showPage(int i);

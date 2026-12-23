@@ -6,7 +6,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QDir>
-#include <QCloseEvent>
+#include <QSystemTrayIcon>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDoubleSpinBox>
@@ -61,7 +61,7 @@ QLabel *text(QBoxLayout *row,QString title,QString name="muted") {
 
 Window::Window(const QString &root)
     :runner(root+"/examples",root+"/out/jobs"),
-     defaults(Model::read(root+"/examples/models/lowblock")), draft(defaults) {
+     temporaryJobs(root+"/out/jobs"),defaults(Model::read(root+"/examples/models/lowblock")), draft(defaults) {
     setWindowTitle("TS2DInver   ·   lowblock   |   MT");
     resize(QSize(1210,785).boundedTo(screen()->availableGeometry().size()-QSize(28,56)));
     auto base=new QWidget;
@@ -262,23 +262,30 @@ Window::Window(const QString &root)
     bar=new QProgressBar;bar->setTextVisible(false);bar->setFixedWidth(95);footer->addWidget(bar);
     folder=button(footer,"运行目录");folder->setEnabled(false);
     connect(folder,&QPushButton::clicked,this,[this]{QDesktopServices::openUrl(QUrl::fromLocalFile(openedFolder.isEmpty()?runner.directory():openedFolder));});
-    stop=button(footer,"停止正演");
+    stop=button(footer,"停止任务");
     connect(stop,&QPushButton::clicked,this,[this]{runner.stop();stop->setEnabled(false);});
-    names={"生成模型","剖分网格","开始正演"};
-    for(int i=0;i<3;++i) {
+    names={"生成模型","剖分网格","开始正演","开始反演"};
+    for(int i=0;i<4;++i) {
         actions[i]=button(footer,names[i],i==2?"primary":"");
         connect(actions[i],&QPushButton::clicked,this,[this,i]{start(Action(i));});
     }
     runner.progress=[this](QString s,int percent){
+        if(tray->isVisible()) tray->setToolTip(s);
         status->setText(s);bar->setValue(percent);stop->setVisible(runner.canStop());
     };
     runner.finished=[this](bool ok,QString message){
+        if(QFile::exists(runner.directory()+"/task.txt")) project.runs<<runner.directory();
+        if(requested==Action::Invert && QDir(runner.directory()+"/case").exists()) {
+            openedFolder=runner.directory()+"/case";
+            folder->setText("反演目录");
+        }
         busy(false);
         status->setText(message); status->setToolTip(runner.directory()+"/run.log");
         status->setStyleSheet(ok?"color:#00756b;":"color:#a54815;");
-        if(ok) showPage(int(requested)); else refresh();
+        if(ok && requested!=Action::Invert) showPage(int(requested)); else refresh();
+        notifyFinished(ok,message);
     };
-    addMenus();busy(false);updatePanel();showPage(0);
+    setupTray();addMenus();busy(false);updatePanel();showPage(0);
 }
 
 void Window::showPage(int i) {
@@ -359,23 +366,16 @@ void Window::busy(bool running) {
 
 void Window::start(Action a) {
     if(runner.busy() || !draft.problem().isEmpty()) return;
+    QByteArray observed;
+    if(a==Action::Invert && !confirmInversion(observed)) return;
+    if(!project.dir.isEmpty() && !saveProject()) return;
     openedFolder.clear();
+    folder->setText("运行目录");
     requested=a;
     status->setStyleSheet("");
     busy(true);
-    runner.start(a,draft);
+    runner.start(a,draft,observed);
     folder->setEnabled(true);
-}
-
-void Window::closeEvent(QCloseEvent *event) {
-    if(!runner.busy()) return;
-    event->ignore();
-    if(!runner.canStop()) {
-        status->setText("正在准备模型或网格，请稍后关闭");
-        return;
-    }
-    if(QMessageBox::question(this,"正演正在运行","停止当前正演并保留已经完成的结果？",
-        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes) runner.stop();
 }
 
 void Window::updateParameter(int i,double v) {
@@ -433,6 +433,7 @@ void Window::updatePanel() {
     loading=false;refresh();
 }
 void Window::setModel(Model model,QString name) {
+    project={};runner.setJobs(temporaryJobs);folder->setText("运行目录");
     draft=std::move(model);selected=0;
     openedFolder.clear();
     title->setText(name.left(15));title->setToolTip(name);
@@ -444,8 +445,8 @@ void Window::setModel(Model model,QString name) {
 
 void Window::addMenus() {
     auto menu=new QMenu(file);file->setMenu(menu);
+    projectMenu(menu);
     menu->addAction("打开模型文件…",this,[this]{openFile(false);});
-    menu->addAction("打开项目目录…",this,[this]{openFile(true);});
     menu->addAction("打开正演结果…",this,[this]{
         auto csv=QFileDialog::getOpenFileName(this,"打开已完成任务的正演结果",{},"正演数据 (forward.csv)");
         if(csv.isEmpty()) return;
@@ -490,6 +491,7 @@ void Window::openFile(bool directory) {
         QFileDialog::getOpenFileName(this,"选择模型文件",{},"模型 (2D_model.txt *.poly)");
     if(path.isEmpty()) return;
     auto load=[&](QString p){
+        if(QFile::exists(p+"/project.json")) return openProject(p);
         auto model=Model::open(p);auto info=QFileInfo(p);
         setModel(model,info.isDir()?info.fileName():info.fileName()=="2D_model.txt"?info.dir().dirName():info.completeBaseName());
     };
@@ -529,6 +531,7 @@ void Window::openResult(const QString &csv) {
     result->responses=readResponses(csv,result->model);
     // Loaded data may be inspected but must not seed the live solver's mesh cache.
     setModel(result->model,desktop?QFileInfo(dir).absoluteDir().dirName():QDir(dir).dirName());
+    project.external=result;
     runner.solved=result;
     openedFolder=dir;
     folder->setEnabled(true);status->setText("已读取历史正演结果");
