@@ -16,9 +16,11 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QSystemTrayIcon>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <limits>
 #include <QLocale>
 
 namespace {
@@ -93,6 +95,7 @@ void Window::openProject(const QString &dir) {
     status->setToolTip(warning.isEmpty()?dir:warning);
 }
 
+// 查看历史结果时保持建模草稿不变。对已停止的反演重新检查磁盘文件，兼容重新打开及导入的项目。
 void Window::openHistory() {
     if(project.runs.isEmpty()) {
         QMessageBox::information(this,"任务记录","尚无任务记录。已打开的外部结果可通过保存项目归档。");
@@ -117,13 +120,15 @@ void Window::openHistory() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(root));
             return;
         }
-        if(readFile(root+"/task.txt").trimmed()=="3 complete" &&
-           QFile::exists(root+"/case/output/RMS.txt")) {
+        const auto task=readFile(root+"/task.txt").trimmed();
+        const int through=task=="3 stopped"?completedInversionSteps(root+"/case"):0;
+        if(through || (task=="3 complete" && QFile::exists(root+"/case/output/RMS.txt"))) {
             openedFolder=root+"/case";
+            previewThrough=through;
             folder->setText("反演目录");
             folder->setEnabled(true);
             preview->show();
-            status->setText(Project::taskName(root));
+            status->setText(Project::taskName(root)+(through?QString(" · 已完成 %1 轮").arg(through):QString()));
             viewInversion(openedFolder);
             return;
         }
@@ -175,6 +180,7 @@ void Window::importProject() {
     catch(const std::exception &e) {QMessageBox::warning(this,"导入失败",QString::fromUtf8(e.what()));}
 }
 
+// 本地有预览时直接打开。首次查看已停止任务或导入的项目时，调用 plot.exe 从已有结果补画，无需重新反演。
 void Window::viewInversion(const QString &dir) {
     const auto html=dir+"/plots/index.html";
     if(QFileInfo(html).size()<=0) {
@@ -186,7 +192,10 @@ void Window::viewInversion(const QString &dir) {
         connect(&plot,&QProcess::finished,&wait,&QDialog::accept);
         connect(&plot,&QProcess::errorOccurred,&wait,&QDialog::reject);
         connect(&wait,&QProgressDialog::canceled,&wait,&QDialog::reject);
-        QTimer::singleShot(0,&wait,[&]{plot.start(runner.plotProgram(),{dir});});
+        QStringList args;
+        if(previewThrough>0) args={"--through",QString::number(previewThrough)};
+        args<<dir;
+        QTimer::singleShot(0,&wait,[&]{plot.start(runner.plotProgram(),args);});
         wait.exec();
         if(plot.state()!=QProcess::NotRunning) {
             plot.kill();
@@ -204,6 +213,7 @@ void Window::viewInversion(const QString &dir) {
         QMessageBox::information(this,"请用浏览器打开",QDir::toNativeSeparators(html));
 }
 
+// 确认观测来源、初始模型和最大迭代次数。用户取消或外部数据校验失败时，保留上次确认的设置。
 bool Window::confirmInversion(QByteArray &observed) {
     QDialog dialog(this);
     dialog.setWindowTitle("确认反演");
@@ -211,7 +221,7 @@ bool Window::confirmInversion(QByteArray &observed) {
     QVBoxLayout layout(&dialog);
     layout.setContentsMargins(20,18,20,18);
     layout.setSpacing(14);
-    layout.addWidget(new QLabel(QString("%1　·　%2 个测点 × %3 个频率　·　TE + TM\n视电阻率和相位　·　不加噪声　·　30 轮")
+    layout.addWidget(new QLabel(QString("%1　·　%2 个测点 × %3 个频率　·　TE + TM\n视电阻率和相位　·　不加噪声")
                                 .arg(draft.methodName()).arg(draft.xs.size()).arg(draft.hz.size())));
     auto source=new QComboBox;
     source->addItem("使用当前模型合成数据");
@@ -234,6 +244,13 @@ bool Window::confirmInversion(QByteArray &observed) {
     weight->setMinimumHeight(28);
     weight->setPlaceholderText("0 到 1，0.5 表示等权");
     form->addRow("TM 权重",weight);
+    auto limit=new QSpinBox;
+    limit->setObjectName("maxIterations");
+    limit->setRange(1,std::numeric_limits<int>::max());
+    limit->setValue(initial.maxIterations);
+    limit->setMinimumHeight(28);
+    limit->setSuffix(" 轮");
+    form->addRow("最大迭代次数",limit);
     layout.addLayout(form);
     auto hint=new QLabel;
     hint->setWordWrap(true);
@@ -268,7 +285,8 @@ bool Window::confirmInversion(QByteArray &observed) {
     connect(weight,&QLineEdit::textChanged,&dialog,update);
     update();
     if(!dialog.exec()) return false;
-    const InversionOptions selected{method->currentIndex()==1,method->currentIndex()==1?weight->text().toDouble():0.5};
+    const InversionOptions selected{method->currentIndex()==1,method->currentIndex()==1?weight->text().toDouble():0.5,
+                                    limit->value()};
     auto path=source->currentData().toString();
     if(path.isEmpty()) {initial=selected;return true;}
     if(path=="browse") path=QFileDialog::getOpenFileName(this,"选择观测文件",{},"观测文件 (*.txt)");

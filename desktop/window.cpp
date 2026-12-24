@@ -1,3 +1,4 @@
+// 主窗口协调模型编辑、页面切换和任务按钮。项目及确认对话框在 project_ui.cpp，计算进程由 Runner 管理。
 #include "window.h"
 #include "legacy.h"
 #include "editor.h"
@@ -276,12 +277,14 @@ Window::Window(const QString &root)
         if(tray->isVisible()) tray->setToolTip(s);
         status->setText(s);bar->setValue(percent);stop->setVisible(runner.canStop());
     };
+    // 任务状态与可预览性分开处理。手动停止仍保留已完成的轮次，后续可从任务记录再次打开。
     runner.finished=[this](bool ok,QString message){
         if(QFile::exists(runner.directory()+"/task.txt")) project.runs<<runner.directory();
         if(requested==Action::Invert && QDir(runner.directory()+"/case").exists()) {
             openedFolder=runner.directory()+"/case";
             folder->setText("反演目录");
-            preview->setVisible(ok);
+            previewThrough=runner.stoppedSteps();
+            preview->setVisible(ok || previewThrough>0);
         }
         busy(false);
         status->setText(message); status->setToolTip(runner.directory()+"/run.log");
@@ -437,6 +440,7 @@ void Window::updatePanel() {
         .arg(draft.hz.size()).arg(*mm.first).arg(*mm.second).arg(draft.methodName()));
     loading=false;refresh();
 }
+// 切换模型时清空旧任务引用并重置反演选项。历史输入的第 13 行只提供 Bostick 开关和 TM 权重。
 void Window::setModel(Model model,QString name) {
     project={};runner.setJobs(temporaryJobs);folder->setText("运行目录");
     draft=std::move(model);selected=0;

@@ -1,3 +1,5 @@
+// forward.exe 对给定物性模型逐频率正演。prepare 准备边界、测点和稀疏结构，随后复用 MT_FW 和 postprocess。
+// forward.csv 用于桌面端读图，observed_data.txt 供反演按极化分组读取。此入口不会构造反演初值。
 // Forward modeling on the supplied earth model. No inversion initialization.
 #include "mesh_info.h"
 #include "F_boundary.h"

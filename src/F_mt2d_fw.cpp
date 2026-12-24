@@ -19,6 +19,8 @@ using namespace preprocess1;
 
 namespace mt2d_fw1 {
 
+// 单频正演。依次装配系统、施加边界条件、先求 TE 再求 TM，返回两组复数节点场。
+// 每组 PARDISO 阶段依次为 11 分析、22 分解、33 回代和 −1 释放，矩阵类型 6 表示复对称。
 // F_mt2d_fw.f90:16
 void MT_FW(double freq, f90::C& solution_u_TE, f90::C& solution_u_TM) {
     int j{};

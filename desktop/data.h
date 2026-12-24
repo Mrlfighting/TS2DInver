@@ -20,6 +20,7 @@ struct Body {
 
 struct Legacy;
 enum class Method { MT, AMT };
+// 窗口中的可编辑模型。preserve 保留旧 .poly 的区域和边界，fixed 表示仅改物性时请求复用已有网格。
 struct Model {
     Method method=Method::MT;
     QString methodName() const {return method==Method::AMT?"AMT":"MT";}
@@ -44,6 +45,7 @@ struct Model {
 QByteArray readFile(const QString &path);
 void saveFile(const QString &path,const QByteArray &bytes);
 QVector<double> frequencies(const QString &path);
+// 桌面绘图沿用 Triangle 的一基节点号，深度显示向下为正。读取响应时另按测点、频率、极化索引。
 struct Mesh {
     QVector<QPointF> nodes;  // one-based IDs, positive depth for display
     QVector<std::array<int,3>> cells;

@@ -16,6 +16,7 @@ using namespace preprocess1;
 
 namespace boundary1 {
 
+// 按左、顶、右、底的原顺序设置边界场，并用惩罚系数同时修改系统对角项与右端项。
 // F_boundary.f90:14
 void boundary(double freq, f90::C& boundary_u_TE, f90::C& boundary_u_TM, f90::C& csr_value_TE, f90::C& csr_value_TM) {
     int i{};
@@ -160,6 +161,7 @@ void boundary(double freq, f90::C& boundary_u_TE, f90::C& boundary_u_TM, f90::C&
     return;
 }
 
+// MT 的 TE 分层边界解。由层厚和复波数构造传递矩阵，反向递推并归一化电场。
 // F_boundary.f90:164
 void MT_layered_potential_TE(int number_layer, double freq, f90::R& res, f90::R& hei, f90::R& permit, f90::C& potential_TE) {
     int i{};
@@ -246,6 +248,7 @@ void MT_layered_potential_TE(int number_layer, double freq, f90::R& res, f90::R&
     return;
 }
 
+// MT 的 TM 分层边界解。保留两处截断判定及矩阵累乘次序，返回分层磁场。
 // F_boundary.f90:255
 void MT_layered_potential_TM(int number_layer, double freq, f90::R& res, f90::R& hei, f90::R& permit, f90::C& potential_TM) {
     int i{};
@@ -354,6 +357,7 @@ void MT_layered_potential_TM(int number_layer, double freq, f90::R& res, f90::R&
     return;
 }
 
+// RMT 的 TE 分层边界解。按各段高度构造传递矩阵，位移电流开关决定介电项是否参与。
 // F_boundary.f90:363
 void RMT_layered_potential_TE(int dis_current, int number_layer, double freq, f90::R& res, f90::R& hei, f90::R& permit, f90::C& potential_TE) {
     int i{};
@@ -419,6 +423,7 @@ void RMT_layered_potential_TE(int dis_current, int number_layer, double freq, f9
     return;
 }
 
+// RMT 的 TM 分层边界解。首层的 LL1、LL2 与后续层采用不同表达式，需分开处理。
 // F_boundary.f90:431
 void RMT_layered_potential_TM(int dis_current, int number_layer, double freq, f90::R& res, f90::R& hei, f90::R& permit, f90::C& potential_TM) {
     int i{};

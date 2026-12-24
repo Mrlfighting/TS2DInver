@@ -12,6 +12,8 @@ using namespace element_analysis1;
 
 namespace add_element1 {
 
+// 把各正演单元的梯度矩阵和质量矩阵按频率、物性组合，分别累加到 TE 与 TM 的复数 CSR 值数组。
+// 装配沿用 matrix_change 生成的上三角位置，后续 boundary 在这些值上施加边界惩罚。
 // F_add_element.f90:12
 void system_matrix(double freq, f90::C& csr_value_TE, f90::C& csr_value_TM, f90::I& csr_row, f90::I& csr_col) {
     int i{};

@@ -12,6 +12,8 @@ using namespace element_analysis1;
 
 namespace element_partial1 {
 
+// 单个正演三角形在给定频率下的 TE、TM 系统矩阵偏导。两组 3×3 复数矩阵供灵敏度逐单元累加。
+// 参数为对数电阻率，求导中的 ln(10) 与主程序的 10 的幂更新相对应。
 // I_element_partial.f90:11
 void system_matrix_partial(int element, double freq) {
     int m{};

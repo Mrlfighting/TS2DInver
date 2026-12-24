@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QMessageBox>
 
+// 桌面入口。按 examples 所在位置兼容开发目录和便携包，--smoke-test 仅检查计算程序是否就位及窗口能否绘制。
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
     app.setApplicationName("TS2DInver");

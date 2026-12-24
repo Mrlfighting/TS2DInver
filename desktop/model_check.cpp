@@ -1,3 +1,4 @@
+// 模型读写与几何校验测试，覆盖多种异常体、层界面和历史模型的兼容性。
 #include "legacy.h"
 #include "runner.h"
 #include "tables.h"

@@ -115,6 +115,7 @@ Table chooseColumns(QWidget *parent,Table rows,QStringList labels,QString xlsx={
 }
 }
 
+// 测点、频率、地层和多边形顶点共用表格编辑器。先在模型副本上应用整张表，校验通过后再替换当前模型。
 bool editTable(QWidget *parent,Model &model,Edit type,int selected) {
     QDialog d(parent);
     d.setMinimumWidth(585);d.resize(680,555);

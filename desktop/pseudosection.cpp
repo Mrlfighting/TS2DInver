@@ -8,6 +8,7 @@ double lerp(double a,double b,double f) {return a+(b-a)*f;}
 double scalar(const Value &v,bool phase) {return phase?v.phase:std::log10(v.rho);}
 }
 
+// 拟断面纵轴是对数频率。order 和 rank 在屏幕高频到低频的顺序与原频率下标间转换，保持原响应顺序不变。
 void Pseudosection::prepare(const Model &m,const Responses &values) {
     auto n=m.hz.size();
     order.resize(n);rank.resize(n);ys.resize(n);

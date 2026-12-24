@@ -1,3 +1,4 @@
+// 工作流检查。以默认 lowblock 模板核对模型、网格和独立正演，模板网格数量与手写 lowblock.poly 不同。
 #include "runner.h"
 #include <QCoreApplication>
 #include <QDir>

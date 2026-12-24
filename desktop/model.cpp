@@ -104,6 +104,7 @@ Body Body::polygon(QPolygonF points,double rho) {
     return b;
 }
 
+// 统一处理参数模型和历史 .poly。历史分区的读取和回写交给 Legacy，保留原有节点及区域编号。
 Model Model::open(const QString &path) {
     QFileInfo info(path);
     if(info.isDir()) {
@@ -191,6 +192,7 @@ QString Model::description() const {
     return QString("%1 层 · %2 个异常体 · %3 个测点").arg(layers.size()).arg(bodies.size()).arg(xs.size());
 }
 
+// 编辑器和任务启动共用的模型校验。空字符串表示通过，其他返回值可直接显示给用户。
 QString Model::problem() const {
     if(xs.size()<2 || xs.size()>100000 || !std::isfinite(float(elevation))) return "请设置至少两个有效测点";
     for(int i=0;i<xs.size();++i)
@@ -243,6 +245,7 @@ QString Model::problem() const {
     return preserve?legacy->problem(*this):QString();
 }
 
+// 序列化模型参数，供建模程序和任务匹配使用。geometryOnly 用于判断改动物性后能否复用几何。
 QByteArray Model::input(bool geometryOnly) const {
     QByteArray result;
     QTextStream out(&result,QIODevice::WriteOnly);

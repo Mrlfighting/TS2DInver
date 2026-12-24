@@ -16,7 +16,8 @@ const QRegularExpression id(R"(^[0-9]{8}-[0-9]{6}-[a-f0-9]{8}$)");
 const QRegularExpression revision("^[a-f0-9]{32}$");
 const QRegularExpression parameters(R"(^(2D_model\.(txt|poly)|f\.poly|ts2d-method\.txt|model_(attribute|refinement)\.poly|frequency\.txt|inversion_settings\.txt|observed_data\.txt)$)");
 const QRegularExpression grid(R"(^(input/)?((forward|inversion)\.(ele|node|neigh)|(x|y|color)_FWD_model\.dat)$)");
-const QRegularExpression output(R"(^(forward\.tmp/(forward\.csv|observed_data\.txt)|output/(forward\.csv|observed_data\.txt|RMS\.txt|time\.txt)|RMS\.txt|input/(r0_obs\.txt|initial_model\.dat|bostick_points\.dat)|([1-9]|[12][0-9]|30)/(output_resistivity\.vtk|[xy]_INV_model\.dat|color_INV_res\.dat|r0_fwd\.txt|time-iter\.txt))$)");
+const QRegularExpression output(R"(^(forward\.tmp/(forward\.csv|observed_data\.txt)|output/(forward\.csv|observed_data\.txt|RMS\.txt|time\.txt)|RMS\.txt|time\.txt|input/(r0_obs\.txt|initial_model\.dat|bostick_points\.dat)|[1-9][0-9]{0,9}/(output_resistivity\.vtk|[xy]_INV_model\.dat|color_INV_res\.dat|r0_fwd\.txt|time-iter\.txt))$)");
+// 项目另存、打包和导入共用文件白名单。仅保留可恢复的输入、任务信息和选定的数据，HTML 及 SVG 可按需重建。
 bool allowed(QString path,bool meshes=true,bool results=true) {
     if(path.contains('\\') || path.contains("..") || path.contains('\n') || path.contains('\r')) return false;
     if(path=="project.json") return true;
@@ -90,6 +91,7 @@ void checkSize(qint64 size,qint64 &total,int &count) {
 }
 }
 
+// 从清单指向的草稿版本读取模型，再枚举 runs 下的任务。打开项目时保留历史记录，恢复计算数据时另行核对状态。
 Model Project::open(const QString &path) {
     bool fixed=false;
     auto model=Model::open(draftPath(path,fixed));
@@ -202,6 +204,7 @@ QString Project::taskName(const QString &root) {
         (state=="complete"?"完成":state=="stopped"?"已停止":state=="failed"?"失败":"未完成");
 }
 
+// 仅恢复正常完成的网格或正演快照。已停止的反演由任务记录直接打开其完整轮次，不能作为计算缓存。
 std::shared_ptr<Run> Project::restore(const QString &root,const Model &draft,bool mesh) {
     auto state=readFile(root+"/task.txt").trimmed();
     if(!state.endsWith(" complete")) return {};

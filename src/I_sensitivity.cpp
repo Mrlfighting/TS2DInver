@@ -27,6 +27,8 @@ using namespace element_partial1;
 
 namespace sensitivity1 {
 
+// Jacobian 的列对应反演单元，行对应观测量。各模式首轮都对矩阵副本做 SVD，用最大奇异值设置 λ。
+// TE 对每个频率分解一次系统矩阵，按测点用两个右端项求取电场和磁场相关的灵敏度。
 // I_sensitivity.f90:16
 void Jacobian_TE(int iter_time, double& lmd, f90::R& sensitivity_TE) {
     int i{};
@@ -238,6 +240,7 @@ void Jacobian_TE(int iter_time, double& lmd, f90::R& sensitivity_TE) {
     return;
 }
 
+// TM 在测点所在单元还需计入局部物性对电场的贡献。这里的复数点积沿用非共轭 ZDOTU。
 // I_sensitivity.f90:277
 void Jacobian_TM(int iter_time, double& lmd, f90::R& sensitivity_TM) {
     int i{};
@@ -487,6 +490,8 @@ void Jacobian_TM(int iter_time, double& lmd, f90::R& sensitivity_TM) {
     return;
 }
 
+// 联合模式分别持有 TE、TM 的分解结果。行块依次为 TE 视电阻率、TM 视电阻率，以及可选的 TE、TM 相位。
+// 参与灵敏度计算的空间范围在本函数内判定，与 output.cpp 选取绘图单元的范围不同。
 // I_sensitivity.f90:567
 void Jacobian_TEM(int iter_time, double& lmd, f90::R& sensitivity_TEM) {
     int i{};

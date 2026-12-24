@@ -24,6 +24,7 @@ using namespace postprocess1;
 
 namespace covariance_matrix1 {
 
+// 由上一组预测与观测的残差构造数据权重 Cd。前段用电阻率自然对数差，启用相位时在后段追加相位差。
 // I_covariance_matrix.f90:13
 void data_covariance(int number_obsdata, f90::R& Cd) {
     int i{};
@@ -55,6 +56,7 @@ void data_covariance(int number_obsdata, f90::R& Cd) {
     }
 }
 
+// 按反演三角形的三个邻接编号填充模型矩阵 Cm。仅两侧电阻率都低于阈值时计算 log10 电阻率差对应的权重。
 // I_covariance_matrix.f90:47
 void model_covariance(int INV_number_element, f90::R& Cm) {
     int i{};

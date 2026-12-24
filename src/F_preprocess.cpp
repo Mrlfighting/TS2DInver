@@ -8,6 +8,7 @@ using namespace mesh_info1;
 
 namespace preprocess1 {
 
+// 从正演节点中提取四条边界，按原顺序关联侧边单元。分层边界计算依赖节点与介质层的对应关系。
 // F_preprocess.f90:15
 void preprocess_for_BC(f90::I& boundary_left_node, f90::I& boundary_right_node, f90::I& boundary_surface_node, f90::I& boundary_bottom_node, f90::I& boundary_left_element, f90::I& boundary_right_element) {
     int i{};
@@ -133,6 +134,7 @@ void preprocess_for_BC(f90::I& boundary_left_node, f90::I& boundary_right_node, 
     return;
 }
 
+// 用标记 99 和 999 配对测点及其下方辅助点。node_partial 每行四个节点的顺序决定垂向差分的符号。
 // F_preprocess.f90:148
 void preprocess_for_surface(int& surface_node_number, f90::I& surface_node, f90::I& surface_node_element, f90::I& node_partial) {
     int i{};

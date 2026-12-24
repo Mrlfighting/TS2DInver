@@ -13,6 +13,7 @@
 #ifndef PROC_THREAD_ATTRIBUTE_JOB_LIST
 #define PROC_THREAD_ATTRIBUTE_JOB_LIST ProcThreadAttributeValue(13,FALSE,TRUE,FALSE)
 #endif
+// 将同一任务的子进程放入 Windows 作业对象，停止时一并终止 mesh.exe 启动的 Triangle。
 struct TaskGroup {
     HANDLE job=nullptr;
     QByteArray storage;
@@ -92,9 +93,11 @@ Runner::Runner(QString bin,QString jobs):bin(bin),jobs(jobs) {
     QObject::connect(&process,&QProcess::finished,[this](int c,QProcess::ExitStatus s){complete(c,s);});
 }
 
+// 为本次任务创建独立的输入快照和 case 工作目录。根据目标操作以及已有网格能否复用，决定从哪一步启动。
 void Runner::start(Action action,const Model &model,const QByteArray &observed,InversionOptions options) {
     if(busy()) return;
     stopped=false;
+    stoppedIterations=0;
     plotting=false;
     initial=options;
     target=action;
@@ -104,6 +107,7 @@ void Runner::start(Action action,const Model &model,const QByteArray &observed,I
          QUuid::createUuid().toString(QUuid::Id128).left(8);
     current->dir=root+"/case";
     try {
+        if(action==Action::Invert) ensure(initial.maxIterations>0,"最大迭代次数须为正整数");
         if(action==Action::Invert && initial.bostick)
             ensure(initial.tmWeight>=0 && initial.tmWeight<=1,"TM 权重须在 0 到 1 之间");
         model.write(root+"/input");
@@ -162,6 +166,7 @@ void Runner::start(Action action,const Model &model,const QByteArray &observed,I
     } catch(const std::exception &e) { finish(false,QString::fromUtf8(e.what())); }
 }
 
+// 设置当前步骤的程序、工作目录和参数。只有反演步骤写入本次确认的观测来源、初值及迭代上限。
 void Runner::launch(Action action) {
     stage=action;
     partial.clear();
@@ -190,6 +195,7 @@ void Runner::launch(Action action) {
         break;
     case Action::Invert: {
         exe="iag.exe";
+        args={"--max-iterations",QString::number(initial.maxIterations)};
         ensure(QFile::exists(current->dir+"/inversion.neigh"),"缺少反演邻接文件，请重新剖分");
         auto source=root+"/input/observed_data.txt";
         const bool observed=QFile::exists(source);
@@ -229,16 +235,19 @@ void Runner::drain() {
     }
 }
 
+// 只统计从第 1 轮起连续、已写完换行符的记录，忽略初始 RMS 和正在追加的半行。
 InversionProgress readInversionProgress(const QString &fileName) {
     QFile file(fileName);
-    if(!file.open(QFile::ReadOnly) || file.size()>65536) return {};
-    auto header=file.readLine().simplified();
-    if(header.startsWith("The initial RMS is ")) header=file.readLine().simplified();
+    if(!file.open(QFile::ReadOnly)) return {};
+    auto header=file.readLine(256).simplified();
+    if(header.startsWith("The initial RMS is ")) header=file.readLine(256).simplified();
     if(header!="Iterations RMS") return {};
     InversionProgress result;
     // Only consume complete, consecutive records while iag appends the file.
-    while(file.canReadLine()) {
-        auto row=file.readLine().simplified().split(' ');
+    while(!file.atEnd()) {
+        const auto line=file.readLine(256);
+        if(!line.endsWith('\n')) break;
+        auto row=line.simplified().split(' ');
         bool ok=false;
         double value=row.value(1).toDouble(&ok);
         if(row.size()!=2 || !ok || !std::isfinite(value) || value<0 || row[0].toInt()!=result.count+1) break;
@@ -248,24 +257,48 @@ InversionProgress readInversionProgress(const QString &fileName) {
     return result;
 }
 
+// 停止后从第 1 轮起核实计时标记与三份绘图数据，遇到缺失就截断，防止未完成轮次进入最小 RMS 计算。
+int completedInversionSteps(const QString &dir) {
+    const auto final=dir+"/output/RMS.txt";
+    const int count=readInversionProgress(QFile::exists(final)?final:dir+"/RMS.txt").count;
+    for(int i=0;i<count;++i) {
+        const auto prefix=dir+'/'+QString::number(i+1)+'/';
+        // iag moves time-iter.txt last, after the model, response and RMS are closed.
+        for(const char *file:{"time-iter.txt","x_INV_model.dat","y_INV_model.dat","color_INV_res.dat"})
+            if(QFileInfo(prefix+file).size()<=0) return i;
+    }
+    return count;
+}
+
 void Runner::pollInversion() {
     if(!current || stopped || plotting) return;
     const auto live=current->dir+"/RMS.txt";
     auto result=readInversionProgress(QFile::exists(live)?live:current->dir+"/output/RMS.txt");
-    if(result.count<=iterations) return;
+    if(result.count<=iterations ||
+       QFileInfo(current->dir+'/'+QString::number(result.count)+"/time-iter.txt").size()<=0) return;
     iterations=result.count;
-    progress(QString("反演 · 已完成 %1 / 30 轮 · RMS %2").arg(iterations).arg(QString::fromLatin1(result.rms)),100*iterations/30);
+    progress(QString("反演 · 已完成 %1 / %2 轮 · RMS %3").arg(iterations).arg(initial.maxIterations)
+             .arg(QString::fromLatin1(result.rms)),int(100LL*iterations/initial.maxIterations));
 }
 
+// 进程结束后推进到下一步，或记录最终状态。反演正常结束才自动绘图，绘图失败仍可单独重试。
 void Runner::complete(int code,QProcess::ExitStatus status) {
     drain();
     if(plotting) {
         const bool ready=!stopped && !code && status==QProcess::NormalExit &&
                          QFileInfo(current->dir+"/plots/index.html").size()>0;
-        return finish(true,ready?"反演完成 · 30 轮 · 可查看反演结果":
+        return finish(true,ready?QString("反演完成 · %1 轮 · 可查看反演结果").arg(initial.maxIterations):
                       stopped?"反演完成 · 已停止绘图":"反演完成 · 绘图失败，可重试或查看日志");
     }
-    if(stopped) return finish(false,"任务已停止，本次结果未完成");
+    if(stopped) {
+        if(stage==Action::Invert) {
+            stoppedIterations=completedInversionSteps(current->dir);
+            return finish(false,stoppedIterations
+                ? QString("反演已停止 · 已完成 %1 / %2 轮 · 可查看反演结果").arg(stoppedIterations).arg(initial.maxIterations)
+                : QString("反演已停止 · 尚无完整轮次可查看"));
+        }
+        return finish(false,"任务已停止，本次结果未完成");
+    }
     if(code || status!=QProcess::NormalExit)
         return finish(false,QString("运行失败（%1），请查看 run.log").arg(code));
     try {
@@ -283,8 +316,8 @@ void Runner::complete(int code,QProcess::ExitStatus status) {
             if(stage==Action::Invert) {
                 monitor.stop();
                 pollInversion();
-                ensure(readInversionProgress(current->dir+"/output/RMS.txt").count==30,
-                       "反演未生成完整的 30 轮 RMS 记录，请检查运行目录");
+                ensure(readInversionProgress(current->dir+"/output/RMS.txt").count==initial.maxIterations,
+                       QString("反演未生成完整的 %1 轮 RMS 记录，请检查运行目录").arg(initial.maxIterations));
                 plotting=true;
                 progress("反演完成 · 正在生成反演图",100);
                 log.write("\n> plot.exe\n");

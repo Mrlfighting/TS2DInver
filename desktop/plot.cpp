@@ -27,6 +27,7 @@ Plot::Plot(QWidget *parent): QWidget(parent) {
     setMinimumSize(430,295);
     setMouseTracking(true);
 }
+// 管理桌面画布的模型、网格、正演曲线和拟断面视图。计算结果使用任务快照的坐标和频率，避免套用修改后的草稿。
 void Plot::showData(int view,const Model &draft,std::shared_ptr<const Run> snapshot,bool useFine,
                     int point,int frequency,int quantity,bool interpolate) {
     const bool newMap=view==3 && (page!=3 || run!=snapshot);

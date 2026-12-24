@@ -1,3 +1,4 @@
+// 项目工作流回归测试。在临时目录用 TaskStub 控制输出时序，调用真实 plot.exe 验证停止、补画和项目打包恢复。
 #include "window.h"
 #include <QApplication>
 #include <QComboBox>
@@ -10,6 +11,8 @@
 #include <QTextBrowser>
 #include <QPushButton>
 #include <QProgressBar>
+#include <QSpinBox>
+#include <QMenu>
 #include <QTemporaryDir>
 #include <QSystemTrayIcon>
 #include <QThread>
@@ -26,11 +29,16 @@ void until(std::function<bool()> done) {
         QThread::msleep(15);
     }
 }
-void choose(QString button,int option=0,bool bostick=false) {
-    QTimer::singleShot(50,[button,option,bostick] {
+void choose(QString button,int option=0,bool bostick=false,int iterations=0) {
+    QTimer::singleShot(50,[button,option,bostick,iterations] {
         auto widget=QApplication::activeModalWidget();
         if(widget) {
             if(auto choice=widget->findChild<QComboBox*>()) choice->setCurrentIndex(option);
+            if(iterations) {
+                auto limit=widget->findChild<QSpinBox*>("maxIterations");
+                if(!limit || limit->minimum()!=1 || limit->value()!=15) qFatal("Iteration defaults");
+                limit->setValue(iterations);
+            }
             if(bostick) {
                 auto model=widget->findChild<QComboBox*>("initialModel");
                 auto weight=widget->findChild<QLineEdit*>("tmWeight");
@@ -116,7 +124,7 @@ int main(int argc,char **argv) try {
     choose("取消");
     click("开始反演");
     ensure(jobs().size()==1,"Cancel launched a process");
-    choose("确认开始反演",1,true);
+    choose("确认开始反演",1,true,31);
     click("开始反演");
     choose("取消");
     w.close();
@@ -124,7 +132,8 @@ int main(int argc,char **argv) try {
     bool progress=false;
     until([&] {
         auto value=w.findChild<QProgressBar*>()->value();
-        if(value>0 && value<100) progress=true;
+        for(auto label:w.findChildren<QLabel*>())
+            if(value>0 && value<100 && label->text().contains("/ 31 轮")) progress=true;
         return ready();
     });
     auto second=latest();
@@ -132,7 +141,7 @@ int main(int argc,char **argv) try {
     ensure(readFile(second+"/case/input/inversion_settings.txt").endsWith("1 0.25\n"),"Incorrect Bostick settings");
     const auto plots=second+"/case/plots";
     auto html=readFile(plots+"/index.html");
-    ensure(html.contains("\"initial\":\"Bostick\"") && html.contains("\"step\":30,") &&
+    ensure(html.contains("\"initial\":\"Bostick\"") && html.contains("\"step\":31,") &&
            QDir(plots+"/svg").entryList({"*.svg"}).size()==14 &&
            QFile::exists(plots+"/svg/paper-1.svg") && QFile::exists(plots+"/svg/matlab-initial.svg"),
            "Actual plot executable did not render the Bostick result");
@@ -158,18 +167,55 @@ int main(int argc,char **argv) try {
     noPlot.start(Action::Invert,model);
     until([&]{return !noPlot.busy();});
     verify(noPlot.directory(),"3 complete");
-    ensure(completed && readFile(noPlot.directory()+"/case/input/inversion_settings.txt").endsWith("0 0.5\n"),
+    ensure(completed && readInversionProgress(noPlot.directory()+"/case/output/RMS.txt").count==15 &&
+           readFile(noPlot.directory()+"/case/input/inversion_settings.txt").endsWith("0 0.5\n"),
            "Plot failure affected inversion or default settings");
     ensure(QFile::rename(fake+"/disabled.exe",fake+"/plot.exe"),"Test plot restore");
-    qputenv("TS2D_TEST_STOP","1");
+    auto previewVisible=[&] {
+        for(auto b:w.findChildren<QPushButton*>())
+            if(b->text()=="查看反演结果") return b->isVisible() && b->isEnabled();
+        return false;
+    };
+    saveFile(fake+"/stop-second","test");
     choose("确认开始反演");
     click("开始反演");
-    until([&]{return QFile::exists(latest()+"/case/RMS.txt") || ready();});
+    until([&]{return QFile::exists(latest()+"/case/paused.txt") || ready();});
     auto third=latest();
+    click("停止任务");
+    until(ready);
+    verify(third,"3 stopped");
+    ensure(previewVisible() && completedInversionSteps(third+"/case")==1,"Stopped preview not available");
+    QDesktopServices::setUrlHandler("file",&viewer,"setSource");
+    click("查看反演结果");
+    auto partial=third+"/case/plots/index.html";
+    auto stoppedHtml=readFile(partial);
+    ensure(viewer.source().toLocalFile()==partial && stoppedHtml.contains("\"step\":1,") &&
+           !stoppedHtml.contains("\"step\":2,"),"Incomplete iteration displayed");
+    ensure(QFile::rename(partial,partial+".previous"),"Stopped preview fixture");
+    QAction *history=nullptr;
+    for(auto b:w.findChildren<QPushButton*>()) if(b->text()=="项目" && b->menu())
+        for(auto item:b->menu()->actions()) if(item->text().startsWith("任务记录")) history=item;
+    ensure(history,"Missing history action");
+    choose("查看");
+    history->trigger();
+    QDesktopServices::unsetUrlHandler("file");
+    ensure(readFile(partial)==stoppedHtml && previewVisible(),"Stopped preview history failed");
+    ensure(QFile::rename(fake+"/stop-second",fake+"/stop-first"),"Stop fixture");
+    choose("确认开始反演");
+    click("开始反演");
+    until([&]{return QFile::exists(latest()+"/case/paused.txt") || ready();});
+    auto fourth=latest();
+    click("停止任务");
+    until(ready);
+    verify(fourth,"3 stopped");
+    ensure(!previewVisible() && completedInversionSteps(fourth+"/case")==0,"Empty preview enabled");
+    choose("确认开始反演");
+    click("开始反演");
+    until([&]{return QFile::exists(latest()+"/case/paused.txt") || ready();});
     choose("停止并退出");
     w.close();
     until([&]{return !w.isVisible();});
-    verify(third,"3 stopped");
+    verify(latest(),"3 stopped");
     ensure(!QFile::exists(third+"/case/output/RMS.txt"),"Stopped job became complete");
     qInfo()<<"Window test passed: forward, background, inversion, progress, stop";
 
@@ -196,6 +242,8 @@ int main(int argc,char **argv) try {
         ensure(bool(m)==mesh && bool(f)==result && (!f || !f->matches(draft)),"Result flags or stale state");
         ensure(bool(Project::restore(job(second),draft,true))==mesh,"Inversion mesh flag");
         ensure(QFile::exists(job(second)+"/case/output/RMS.txt")==result,"Inversion result flag");
+        ensure(QFile::exists(job(second)+"/case/31/time-iter.txt")==result,"Iteration beyond 30 lost");
+        ensure(completedInversionSteps(job(third)+"/case")==int(result),"Stopped archive result flag");
         for(QString file:{"initial_model.dat","bostick_points.dat"})
             ensure(QFile::exists(job(second)+"/case/input/"+file)==result,"Bostick result flag");
         ensure(!Project::restore(job(third),draft,true),"Stopped job restored");

@@ -41,8 +41,10 @@
 1. 修改参数只更新预览。直接点 **开始正演** 会按需补齐文件和网格。也可单独点 **生成模型** 或 **剖分网格**，完成该步即停。
 2. 网格页可切换粗、细网格。滚轮缩放、拖动平移，双击回到测区。修改参数后旧结果有提示，新计算成功后才更新。可以停止正演。
 3. **运行目录** 打开最近一次任务目录，未保存项目在 `out/jobs/时间-编号/`，已保存项目在项目的 `runs/时间-编号/`。其中 `input/` 保存输入快照，`case/` 存放生成和计算文件，`case/output/forward.csv` 是完整响应，`run.log` 是运行日志。任务完成状态见 `task.txt`。
-4. **开始反演** 须二次确认，按需准备网格后调用已有 `iag.exe`。当前按 MT、TEM、含相位、不加噪声、30 轮运行。可选合成数据、匹配的正演观测文件或手动选文件。默认模板使用均匀初值，打开原手写 `.poly` 时会预选其配套设置中的 Bostick 初值及 TM 权重。进度按完整的迭代记录更新，初始 RMS 不计入轮次。完成后由 `plot.exe` 生成两种风格的图，**反演目录** 可打开本次 `case`，**查看反演结果** 打开 `plots/index.html`。历史任务可在 **项目 → 任务记录** 中查看或补画。
-5. 计算时关闭窗口可选择后台运行、停止并退出或取消。单击托盘图标恢复。停止时保留输入、日志和部分输出，未完成的记录不会作为完整结果载入。不支持重启后续算。
+4. **开始反演** 须二次确认。**最大迭代次数** 默认为 15，可填正整数。桌面端按需准备网格后调用 `iag.exe --max-iterations N`，按 MT、TEM、含相位、不加噪声运行。可选合成数据、匹配的正演观测文件或手动选文件。默认模板使用均匀初值，打开原手写 `.poly` 时会预选其配套设置中的 Bostick 初值及 TM 权重。进度按完整的迭代记录更新，初始 RMS 不计入轮次。完成后由 `plot.exe` 生成两种风格的图，**反演目录** 可打开本次 `case`，**查看反演结果** 打开 `plots/index.html`。
+5. 点击 **停止任务** 后，至少有一轮完整写出即可点击 **查看反演结果**，或通过 **项目 → 任务记录… → 查看** 补画。保留“已停止”状态，未完成的轮次不参与预览和最小 RMS 选择。计算时关闭窗口可选择后台运行、停止并退出或取消。单击托盘图标恢复。不支持重启后续算。
+
+从旧版升级时请依次运行 `build.cmd` 和 `build-gui.cmd`，同步更新求解器、绘图程序和桌面端。直接调用 `iag.exe` 默认运行 15 轮，可用 `iag.exe --max-iterations 30` 指定 30 轮。
 
 ### 联动查看测深曲线和拟断面
 
@@ -125,7 +127,7 @@ $env:QT_FORCE_STDERR_LOGGING = '1'
 
 ## 完整反演与查看
 
-选项 4 按需生成输入，依次启动 mesh.exe、iag.exe 和 plot.exe。默认模板使用 MT、TEM、合成数据、视电阻率与相位联合反演、无噪声、关闭位移电流。程序上限为 30 轮，λ 衰减乘 0.7。若显示 `Preview unavailable`，反演结果仍保存在本次运行目录中，可单独补画。
+选项 4 按需生成输入，依次启动 mesh.exe、iag.exe 和 plot.exe。默认模板使用 MT、TEM、合成数据、视电阻率与相位联合反演、无噪声、关闭位移电流。默认运行 15 轮，λ 衰减乘 0.7。若显示 `Preview unavailable`，反演结果仍保存在本次运行目录中，可单独补画。
 
 - 反演成功后，run.bat 调用独立的 C++ 程序 plot.exe。双击本次运行目录的 `plots/index.html`，可在浏览器中切换 MATLAB 风格和论文图、选择迭代轮次并导出 SVG 或 PNG。页面可单独复制，离线使用。
 - HTML 保留全部已完成轮次。`plots/svg` 只自动导出初始模型（有数据时）、最后 5 轮和最小 RMS 轮次，每项各有两种风格，重复轮次只导出一次。其他轮次可在页面中选中后点击“下载 SVG”。
@@ -153,6 +155,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\lowblock.ps1 -R
 半空间脚本复用基准网格，按原脚本在合成响应写完后结束自己启动的求解进程。层状脚本读取已保留的界面网格，在 MT 模式下比较一维解析解。两项均写入带时间戳的新目录。
 
 lowblock.ps1 仅适用于均匀初值历史输入（末行 `0 0.5`）、相同网格和至少 14 轮完整输出。它复核各轮 RMS，输出相对历史 C++ 地下模型的逐单元相对 L₂，以及与归档 C++ 和 Fortran 的 RMS 差。以归档自身为输入时，模型列是自对照。原版与 C++ 的历史模型差异见 iteration-comparison.csv。
+
+## 开发维护索引
+
+从桌面端跟踪一次反演时，先看 `Window::start` 收集的参数，再看 `Runner::launch` 传给各进程的命令。各进程通过本次任务的 `case` 目录交换数据。数值模块的原始函数名、维度和源码位置见[函数迁移对照表](函数迁移对照表.md)。
+
+| 要检查的行为 | 入口与数据流 |
+|---|---|
+| 模型编辑和导入 | [model.cpp](desktop/model.cpp) 校验并序列化模型。[legacy.cpp](desktop/legacy.cpp) 保留原始分区。[editor.cpp](desktop/editor.cpp) 和 [tables.cpp](desktop/tables.cpp) 处理测点、频率、地层及顶点表。 |
+| 任务和项目 | [window.cpp](desktop/window.cpp) 管理界面状态，[project_ui.cpp](desktop/project_ui.cpp) 收集反演参数并打开历史结果。[runner.cpp](desktop/runner.cpp) 创建任务、启动进程及更新进度，[project.cpp](desktop/project.cpp) 保存和打包。 |
+| 生成模型与嵌套网格 | [modelgen](contrib/modelgen/2D_model_generation.cpp) 生成参数化模型输入。[mesh](contrib/mesh/mesh_generation.cpp) 两次调用 Triangle。[mesh_info.cpp](src/mesh_info.cpp) 建立粗细单元映射。 |
+| 独立正演与曲线 | [forward.cpp](src/forward.cpp) 调用 [MT_FW](src/F_mt2d_fw.cpp) 和 [postprocess](src/F_postprocess.cpp)。桌面端由 [data.cpp](desktop/data.cpp) 读取 CSV，[plot.cpp](desktop/plot.cpp) 和 [pseudosection.cpp](desktop/pseudosection.cpp) 显示曲线和拟断面。 |
+| 初值及反演 | [I_inversion_preprocess.cpp](src/I_inversion_preprocess.cpp) 准备观测和初值。[main.cpp](src/main.cpp) 逐轮构造权重、计算 [Jacobian](src/I_sensitivity.cpp)、求解 [Gauss_Newton](src/I_inversion_equation.cpp)，再更新模型并正演。 |
+| 反演图与提前停止 | [output.cpp](src/output.cpp) 写出单元数据。Qt 用 RMS 和每轮最后归档的 `time-iter.txt` 确认完整轮次。[绘图读取器](src/plot/data.cpp) 按该范围取数，[渲染器](src/plot/plot.cpp) 生成 SVG 和[离线预览](src/plot/viewer.html)。 |
+
+修改默认轮数时要同时核对 [Qt 默认设置](desktop/runner.h) 和 [命令行默认设置](src/main.cpp)。Qt 显式传入 `--max-iterations`，而 `run.bat` 直接使用求解器默认值。更改每轮输出顺序或文件名时，请运行 [ProjectCheck](desktop/project_check.cpp) 检查手动停止、预览和打包恢复。
 
 ## 构建和版本
 

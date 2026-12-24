@@ -1,3 +1,4 @@
+// 仅供项目测试使用。按可执行文件名模拟各计算阶段，可在最后的计时标记写出前暂停以复现手动停止。
 // Isolated test double. No solver is linked or launched.
 #include <QCoreApplication>
 #include <QDir>
@@ -33,6 +34,8 @@ int main(int argc,char **argv) {
         return 0;
     }
     if(name!="iag") return 15;
+    const int limit=app.arguments().value(2).toInt();
+    if(app.arguments().value(1)!="--max-iterations" || limit<=0) return 26;
     QFile settings("inversion_settings.txt");
     if(!settings.open(QFile::ReadOnly)) return 16;
     const auto config=settings.readAll();
@@ -40,7 +43,9 @@ int main(int argc,char **argv) {
     settings.close();
     std::puts("TEST INVERSION");std::fflush(stdout);
     QProcess child;
-    if(qEnvironmentVariableIsSet("TS2D_TEST_STOP")) {
+    const int pauseAt=QFile::exists(app.applicationDirPath()+"/stop-second")?2:
+                      QFile::exists(app.applicationDirPath()+"/stop-first")?1:0;
+    if(pauseAt) {
         child.start(app.applicationFilePath(),{"--child"});
         if(!child.waitForStarted()) return 17;
     }
@@ -56,7 +61,7 @@ int main(int argc,char **argv) {
         if(!write("input/initial_model.dat","80\n") ||
            !write("input/bostick_points.dat","0 -100 80\n")) return 23;
     }
-    for(int i=1;i<=30;i++) {
+    for(int i=1;i<=limit;i++) {
         auto step=QString::number(i);
         if(!QDir().mkdir(step) || !write(step+"/x_INV_model.dat","0 10 0\n") ||
            !write(step+"/y_INV_model.dat","0 0 -10\n") ||
@@ -65,7 +70,15 @@ int main(int argc,char **argv) {
         if(!rms.open(QFile::Append)) return 20;
         if(i==1) rms.write(" The initial RMS is 1.778\nIterations     RMS\n");
         rms.write(QByteArray::number(i)+" 0.12\n");
+        // Pause just before the final iteration marker, with a torn log tail.
+        if(pauseAt==i) {
+            rms.write(QByteArray::number(i+1)+" 0.");
+            rms.close();
+            if(!write("paused.txt","ready")) return 27;
+            QThread::sleep(20);
+        }
         rms.close();
+        if(!write(step+"/time-iter.txt","done\n")) return 28;
         QThread::msleep(45);
     }
     if(!QDir().mkdir("output") || !QFile::rename("RMS.txt","output/RMS.txt")) return 21;

@@ -1,3 +1,5 @@
+// mesh.exe 先用 Triangle 生成反演网格和邻接表，再依据区域加密约束细分出嵌套正演网格。
+// 求解器从 .node 读取完整坐标。两个展示用 VTK 沿用原网格程序的整数坐标。
 // mesh_generation.f90 — Triangle two-pass mesh, separate executable.
 #include "runtime.h"
 #include <process.h>

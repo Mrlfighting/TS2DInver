@@ -9,6 +9,7 @@ void ensure(bool ok, const QString &msg) {
     if (!ok) throw std::runtime_error(msg.toStdString());
 }
 
+// 解析配套的 .node 和 .ele，按节点编号建立绘图坐标与三角形连接关系。
 Mesh Mesh::read(const QString &stem) {
     Mesh mesh;
     auto table=[&](QString suffix, int dim, auto row) {
@@ -47,6 +48,7 @@ Mesh Mesh::read(const QString &stem) {
     return mesh;
 }
 
+// 将独立正演 CSV 与模型的测点、频率逐项核对，按测点和频率组织 TE、TM 对，供曲线和拟断面共用。
 Responses readResponses(const QString &csv,const Model &m) {
     QFile file(csv);
     const QString err="正演数据缺失、重复或与模型不符 "+csv;

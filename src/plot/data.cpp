@@ -195,7 +195,9 @@ void load_initial(Run& run, const fs::path& input, const fs::path& logs) {
 }
 } // namespace
 
-Run read_run(const fs::path& dir) {
+// 按 RMS 记录定位各轮绘图数据。正常结束后日志位于 output，提前停止时通常还留在运行根目录。
+// through 为 Qt 核实的最后完整轮号，零表示读取全部记录。初始模型另行插入第 0 帧。
+Run read_run(const fs::path& dir,int through) {
     Run run;
     auto logs=fs::exists(dir/"output"/"RMS.txt") ? dir/"output" : dir;
     auto input=dir/"input";
@@ -214,8 +216,11 @@ Run read_run(const fs::path& dir) {
         const auto folder=dir/std::to_string(step);
         auto mesh=read_mesh(run,folder);
         run.frames.push_back({step,rms,mesh,values(folder/"color_INV_res.dat",run.meshes[mesh].size())});
+        // A stopped run can end in the middle of the next RMS line.
+        if (through && step==through) break;
     }
     if (run.frames.empty()) throw std::runtime_error("No completed iterations in RMS.txt");
+    if (through && run.frames.back().step!=through) throw std::runtime_error("Incomplete RMS history");
     run.name=dir.filename().u8string();
     if (fs::is_directory(input)) {
         for (const auto& e : fs::directory_iterator(input)) {

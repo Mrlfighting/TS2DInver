@@ -155,6 +155,7 @@ void render(const fs::path& file,const Layout& grid,const std::string& colours,b
 }
 } // namespace
 
+// 所有轮次和网格数据写入离线 HTML。独立 SVG 只导出初始模型、最后五轮和最小 RMS 轮，重叠轮次只写一次。
 size_t write_plots(const Run& run,const fs::path& out) {
     if (fs::exists(out/"index.html")) {
         std::ifstream old(out/"index.html");
@@ -222,10 +223,19 @@ size_t write_plots(const Run& run,const fs::path& out) {
 
 int wmain(int argc,wchar_t** argv) try {
     namespace fs=std::filesystem;
-    if (argc>3) throw std::runtime_error("Usage: plot.exe [run-directory [output-directory]]");
+    int through=0;
+    if (argc==4 && std::wstring_view(argv[1])==L"--through") {
+        const std::wstring value=argv[2];
+        size_t end=0;
+        through=std::stoi(value,&end);
+        if (end!=value.size() || through<1) throw std::runtime_error("Invalid iteration limit");
+        argv+=2;
+        argc-=2;
+    }
+    if (argc>3) throw std::runtime_error("Usage: plot.exe [run-directory [output-directory]] or plot.exe --through N run-directory");
     const auto dir=argc>1?fs::absolute(argv[1]):fs::current_path();
     const auto out=argc>2?fs::absolute(argv[2]):dir/"plots";
-    const auto run=plot::read_run(dir);
+    const auto run=plot::read_run(dir,through);
     for (const auto& issue : run.warnings) std::cerr<<"plot: optional input: "<<issue<<'\n';
     const auto written=plot::write_plots(run,out);
     std::cout<<"Created "<<written<<" SVGs and "<<(out/"index.html").u8string()<<'\n';

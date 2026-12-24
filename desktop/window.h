@@ -45,6 +45,8 @@ private:
     QCheckBox *smooth;
     QWidget *mapOptions;
     QString openedFolder;
+    // 仅在预览已停止任务时设置最后完整轮号，正常结束的任务用 0 表示读取全部。
+    int previewThrough=0;
     std::array<QLabel*,7> labels{};
     int selected=0;
     bool loading=false;

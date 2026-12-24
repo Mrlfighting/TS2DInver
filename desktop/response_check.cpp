@@ -1,3 +1,4 @@
+// 用已有 forward.csv 离屏检查正演曲线与拟断面的联动，避免重复运行求解器。
 // Offline checks of the two views. This executable never starts the solver.
 #include "window.h"
 #include <QApplication>

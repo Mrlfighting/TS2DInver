@@ -20,6 +20,7 @@ QPointF position(const QStringList &row,double ground) {
 QString format(double v) { return QString::number(v,'g',17); }
 }
 
+// 解析已有 Triangle 模型，保留源文件内容及节点、区域的行号映射。只有能识别的几何才开放对应编辑项。
 Model Legacy::read(const QString &path) {
     auto ptr=std::make_shared<Legacy>();
     auto &old=*ptr;
@@ -185,6 +186,7 @@ QString Legacy::problem(const Model &m) const {
     return {};
 }
 
+// 在文件副本上按原编号写入物性和坐标变化，避免重排区域后破坏属性表与加密设置的对应关系。
 void Legacy::write(const Model &m,const QString &dir) const {
     auto output=files;
     if(m.hz!=original.hz) output["frequency.txt"]=m.frequencyFile();

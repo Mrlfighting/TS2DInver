@@ -1,3 +1,4 @@
+// 编辑器的表格输入层。读取 XLSX 工作表或分隔文本，保留行列供用户选择。物理量和几何校验交给编辑器与 Model。
 #include "tables.h"
 #include "data.h"
 #include <QtCore/private/qzipreader_p.h>

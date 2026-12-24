@@ -27,6 +27,6 @@ struct Run {
     std::vector<std::string> warnings;
 };
 
-Run read_run(const fs::path& dir);
+Run read_run(const fs::path& dir,int through=0);
 size_t write_plots(const Run& run, const fs::path& out);
 } // namespace plot

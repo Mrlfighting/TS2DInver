@@ -1,3 +1,4 @@
+// 离屏操作实际窗口和计算程序，检查从模型编辑到结果显示的界面流程。
 // Exercise the actual widgets and solver without a visible window.
 #include "window.h"
 #include <QApplication>

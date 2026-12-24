@@ -19,6 +19,7 @@ using Z = std::complex<double>;
 static_assert(sizeof(Z)==16);
 namespace fs = std::filesystem;
 
+// 移植层封装一基下标、列主序和文件读写。传给 MKL 的 data() 指向首个元素，调用方无需为一基索引再偏移。
 // Fortran contiguous column-major arrays. Extents exclude the 1-based offset.
 template<class T> class Array {
     std::vector<T> v;
@@ -108,6 +109,7 @@ template<class... T> void record(std::ostream& out,const T&... x) {
 inline void move_file(const fs::path& file,const fs::path& dir) {
     fs::rename(file,dir/file.filename());
 }
+// 按扩展名归档当前工作目录中的文件。每次计算必须使用独立目录，避免移动其他任务的输入输出。
 inline void move_extensions(const std::string& dir,std::initializer_list<std::string> ext) {
     std::vector<fs::path> items;
     for(auto& entry:fs::directory_iterator("."))

@@ -569,6 +569,8 @@ void configureAreas(const fs::path& input, const Model& m, Geometry& g) {
                 "Invalid region area");
 }
 
+// modelgen.exe 把参数化地层、异常体、测点与频率转换成 Triangle 输入和配套物性文件。
+// 显式的 model_refinement.poly 优先于自动加密。只写入新目录，后续两次实际剖分由 mesh.exe 执行。
 int generateCase(const fs::path& input, const fs::path& dest, bool legacy, bool classic, bool simulation) {
     auto model = load(input);
     Settings settings;

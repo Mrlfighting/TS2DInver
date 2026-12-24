@@ -1,3 +1,4 @@
+// 读取 Triangle 的节点、单元及区域物性。独立正演只需细网格，反演还需粗网格和邻接关系。
 // mesh_info.f90 — original procedure order and one-based indices.
 #include "mesh_info.h"
 
@@ -269,6 +270,8 @@ void mesh_info(bool forward_only) {
     // neither build inversion maps nor relocate the caller's mesh files.
     if(forward_only) return;
 
+    // FWD_INV_element 将每个细单元映射到所属粗单元，供模型更新使用。
+    // 反向表 INV_FWD_element 列出同一粗单元内的细单元，供 Jacobian 累加贡献。
     FWD_INV_element.allocate(FWD_number_element);
     FWD_INV_element=0;
     time1=cpu_time();
