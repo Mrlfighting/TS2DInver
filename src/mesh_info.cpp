@@ -7,7 +7,7 @@ using namespace constant1;
 namespace mesh_info1 {
 
 // mesh_info.f90:26
-void mesh_info() {
+void mesh_info(bool forward_only) {
     int i{};
     int j{};
     int k{};
@@ -57,34 +57,36 @@ void mesh_info() {
 
     file40.close();
     record(std::cout,"frequency file has been read :-D !");
-    filename1="inversion.node";
-    alive=fs::exists(filename1);
-    if(alive) {
-        record(std::cout,"");
-    } else {
-        record(std::cout,filename1,"doesn't exist..");
-        throw std::runtime_error("STOP: mesh_info.f90:79");
-    }
+    if(!forward_only) {
+        filename1="inversion.node";
+        alive=fs::exists(filename1);
+        if(alive) {
+            record(std::cout,"");
+        } else {
+            record(std::cout,filename1,"doesn't exist..");
+            throw std::runtime_error("STOP: mesh_info.f90:79");
+        }
 
-    Input file41(filename1);
-    file41.read(INV_number_node);
-    node_temp.allocate(INV_number_node,4);
-    for(i=1; i<=INV_number_node; ++i) {
-        file41.list(node_temp,4,i);
-    }
+        Input file41(filename1);
+        file41.read(INV_number_node);
+        node_temp.allocate(INV_number_node,4);
+        for(i=1; i<=INV_number_node; ++i) {
+            file41.list(node_temp,4,i);
+        }
 
-    if(error!=0) {
-        record(std::cout,"Read",filename1,"failed!");
-        throw std::runtime_error("STOP: mesh_info.f90:90");
-    }
+        if(error!=0) {
+            record(std::cout,"Read",filename1,"failed!");
+            throw std::runtime_error("STOP: mesh_info.f90:90");
+        }
 
-    file41.close();
-    INV_node_XY.allocate(INV_number_node,2);
-    INV_node_attribute.allocate(INV_number_node);
-    for(i=1;i<=INV_number_node;++i) for(j=1;j<=2;++j) INV_node_XY(i,j)=node_temp(i,j+1);
-    for(i=1;i<=INV_number_node;++i) INV_node_attribute(i)=int(std::trunc(node_temp(i,4)));
-    node_temp.release();
-    record(std::cout,"inversion node file has been read :-D !");
+        file41.close();
+        INV_node_XY.allocate(INV_number_node,2);
+        INV_node_attribute.allocate(INV_number_node);
+        for(i=1;i<=INV_number_node;++i) for(j=1;j<=2;++j) INV_node_XY(i,j)=node_temp(i,j+1);
+        for(i=1;i<=INV_number_node;++i) INV_node_attribute(i)=int(std::trunc(node_temp(i,4)));
+        node_temp.release();
+        record(std::cout,"inversion node file has been read :-D !");
+    }
     filename1="forward.node";
     alive=fs::exists(filename1);
     if(alive) {
@@ -144,75 +146,77 @@ void mesh_info() {
         model_attribute(i,4)=model_attribute(i,4)*miu;
     }
 
-    filename1="inversion.ele";
-    alive=fs::exists(filename1);
-    if(alive) {
-        record(std::cout,"");
-    } else {
-        record(std::cout,filename1,"doesn't exist..");
-        throw std::runtime_error("STOP: mesh_info.f90:172");
-    }
-
-    Input file44(filename1);
-    file44.read(INV_number_element);
-    element_temp.allocate(INV_number_element,5);
-    for(i=1; i<=INV_number_element; ++i) {
-        file44.list(element_temp,5,i);
-    }
-
-    if(error!=0) {
-        record(std::cout,"Read",filename1,"failed!");
-        throw std::runtime_error("STOP: mesh_info.f90:183");
-    }
-
-    file44.close();
-    INV_element_node.allocate(INV_number_element,3);
-    for(i=1; i<=INV_number_element; ++i) {
-        for(j=1; j<=3; ++j) {
-            INV_element_node(i,j)=element_temp(i,j+1);
+    if(!forward_only) {
+        filename1="inversion.ele";
+        alive=fs::exists(filename1);
+        if(alive) {
+            record(std::cout,"");
+        } else {
+            record(std::cout,filename1,"doesn't exist..");
+            throw std::runtime_error("STOP: mesh_info.f90:172");
         }
-    }
 
-    INV_element_attribute.allocate(INV_number_element,3);
-    for(i=1; i<=INV_number_element; ++i) {
-        INV_element_attribute(i,1)=model_attribute(element_temp(i,5),2);
-        INV_element_attribute(i,2)=model_attribute(element_temp(i,5),3);
-        INV_element_attribute(i,3)=model_attribute(element_temp(i,5),4);
-    }
-
-    element_temp.release();
-    record(std::cout,"inversion element file has been read :-D !");
-    filename1="inversion.neigh";
-    alive=fs::exists(filename1);
-    if(alive) {
-        record(std::cout,"");
-    } else {
-        record(std::cout,filename1,"doesn't exist..");
-        throw std::runtime_error("STOP: mesh_info.f90:213");
-    }
-
-    Input file45(filename1);
-    file45.read(INV_number_neigh);
-    element_temp.allocate(INV_number_neigh,4);
-    for(i=1; i<=INV_number_neigh; ++i) {
-        file45.list(element_temp,4,i);
-    }
-
-    if(error!=0) {
-        record(std::cout,"Read",filename1,"failed!");
-        throw std::runtime_error("STOP: mesh_info.f90:224");
-    }
-
-    file45.close();
-    INV_element_neigh.allocate(INV_number_neigh,3);
-    for(i=1; i<=INV_number_neigh; ++i) {
-        for(j=1; j<=3; ++j) {
-            INV_element_neigh(i,j)=element_temp(i,j+1);
+        Input file44(filename1);
+        file44.read(INV_number_element);
+        element_temp.allocate(INV_number_element,5);
+        for(i=1; i<=INV_number_element; ++i) {
+            file44.list(element_temp,5,i);
         }
-    }
 
-    element_temp.release();
-    record(std::cout,"inversion neighbor file has been read :-D !");
+        if(error!=0) {
+            record(std::cout,"Read",filename1,"failed!");
+            throw std::runtime_error("STOP: mesh_info.f90:183");
+        }
+
+        file44.close();
+        INV_element_node.allocate(INV_number_element,3);
+        for(i=1; i<=INV_number_element; ++i) {
+            for(j=1; j<=3; ++j) {
+                INV_element_node(i,j)=element_temp(i,j+1);
+            }
+        }
+
+        INV_element_attribute.allocate(INV_number_element,3);
+        for(i=1; i<=INV_number_element; ++i) {
+            INV_element_attribute(i,1)=model_attribute(element_temp(i,5),2);
+            INV_element_attribute(i,2)=model_attribute(element_temp(i,5),3);
+            INV_element_attribute(i,3)=model_attribute(element_temp(i,5),4);
+        }
+
+        element_temp.release();
+        record(std::cout,"inversion element file has been read :-D !");
+        filename1="inversion.neigh";
+        alive=fs::exists(filename1);
+        if(alive) {
+            record(std::cout,"");
+        } else {
+            record(std::cout,filename1,"doesn't exist..");
+            throw std::runtime_error("STOP: mesh_info.f90:213");
+        }
+
+        Input file45(filename1);
+        file45.read(INV_number_neigh);
+        element_temp.allocate(INV_number_neigh,4);
+        for(i=1; i<=INV_number_neigh; ++i) {
+            file45.list(element_temp,4,i);
+        }
+
+        if(error!=0) {
+            record(std::cout,"Read",filename1,"failed!");
+            throw std::runtime_error("STOP: mesh_info.f90:224");
+        }
+
+        file45.close();
+        INV_element_neigh.allocate(INV_number_neigh,3);
+        for(i=1; i<=INV_number_neigh; ++i) {
+            for(j=1; j<=3; ++j) {
+                INV_element_neigh(i,j)=element_temp(i,j+1);
+            }
+        }
+
+        element_temp.release();
+        record(std::cout,"inversion neighbor file has been read :-D !");
+    }
     filename1="forward.ele";
     alive=fs::exists(filename1);
     if(alive) {
@@ -253,6 +257,18 @@ void mesh_info() {
     element_temp.release();
     record(std::cout,"forward element file has been read :-D !");
     record(std::cout,"=====================");
+    left=right=FWD_node_XY(1,1);
+    bottom=top=FWD_node_XY(1,2);
+    for(i=1; i<=FWD_number_node; ++i) {
+        left=std::min(left,FWD_node_XY(i,1));
+        right=std::max(right,FWD_node_XY(i,1));
+        bottom=std::min(bottom,FWD_node_XY(i,2));
+        top=std::max(top,FWD_node_XY(i,2));
+    }
+    // A forward run uses the material IDs in forward.ele directly. It must
+    // neither build inversion maps nor relocate the caller's mesh files.
+    if(forward_only) return;
+
     FWD_INV_element.allocate(FWD_number_element);
     FWD_INV_element=0;
     time1=cpu_time();
@@ -318,25 +334,6 @@ void mesh_info() {
 
     file49.close();
     MATLAB_element.release();
-    left=FWD_node_XY(1,1);
-    right=FWD_node_XY(1,1);
-    bottom=FWD_node_XY(1,2);
-    top=FWD_node_XY(1,2);
-    for(i=1; i<=FWD_number_node; ++i) {
-        if(FWD_node_XY(i,1)<left) {
-            left=FWD_node_XY(i,1);
-        }
-        if(FWD_node_XY(i,1)>right) {
-            right=FWD_node_XY(i,1);
-        }
-        if(FWD_node_XY(i,2)<bottom) {
-            bottom=FWD_node_XY(i,2);
-        }
-        if(FWD_node_XY(i,2)>top) {
-            top=FWD_node_XY(i,2);
-        }
-    }
-
     max_num_FWD=0;
     for(i=1; i<=INV_number_element; ++i) {
         k=0;

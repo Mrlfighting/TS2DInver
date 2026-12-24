@@ -2,24 +2,26 @@
 
 ## 1. 运行 lowblock
 
-1. 打开 [新版 examples](examples)，双击 [run.bat](examples/run.bat)。正常运行无需管理员权限，也无需编译、激活 conda、打开 Linux 或运行 MATLAB。若只想看已经算完的结果，请直接看第 3 节。
+1. 要复现手写算例，把 [lowblock.poly](examples/lowblock.poly) 拖到 [run.bat](examples/run.bat) 上，按 4 启动完整反演。双击 run.bat 会打开自动生成模板的菜单，两者网格不同。只做正演请按 3，查看已有结果请直接看第 3 节。
 2. 记下黑色窗口开头的 `Working directory`。每次启动都会在 examples 下新建一个名为 `run_数字_数字` 的文件夹。两段数字随机生成，可按文件夹修改时间找最近一次。下文用“本次目录”指它。
 3. 批处理先复制输入，然后用 mesh.exe 调用 triangle.exe 两次，再由 iag.exe 求解。请把 EXE、DLL、五份输入及 run.bat 留在原位置。单独在 examples 里启动 iag.exe 会移动同目录的输入文件。
 4. 输出 `Calculating sensitivity` 时，依次显示迭代号、频率序号、测点序号。频率序号 10 指 frequency.txt 列表中的第 10 项，本例是 30 Hz。矩阵求解时控制台可能暂时不刷新。建议一次只运行一个大算例。
-5. 反演正常跑完会显示 `Finished. Results` 和 RMS 文件路径，接着自动生成两种风格的 SVG 和离线页面。按 `Open preview` 给出的路径双击 index.html。若显示 `Preview unavailable`，计算结果仍然有效，可按下文补画。重新双击 run.bat 会开始一次新计算。
+5. 正常跑完会显示 `Inversion results` 和 RMS 文件路径，接着自动生成两种风格的 SVG 和离线页面。按 `Open preview` 给出的路径双击 index.html。若显示 `Preview unavailable`，计算结果仍然有效，可按下文补画。若显示 `Operation failed`，请保留工作目录和报错内容。重新选择完整反演会开始一次新计算。
 
 也可在 PowerShell 中执行以下两行。
 
 ```powershell
 Set-Location 'E:\TS2DInver\examples'
-.\run.bat
+.\run.bat .\lowblock.poly --invert
 ```
 
 [新版配置](examples/inversion_settings.txt) 第 3 行是 MT，第 5 行是 TEM，表示 TE 与 TM 联合反演。第 7、9、11 行依次是 1、0、0，表示视电阻率与相位联合、合成数据、不加噪声。位移电流在 [frequency.txt](examples/frequency.txt) 中关闭。低阻块几何、介质属性、加密要求分别保存在 lowblock.poly、model_attribute.poly、model_refinement.poly。参数文件中的注释行及行序会影响读取。
 
 ### 选择初始模型
 
-本机加入一维 Bostick 的版本会读取 `inversion_settings.txt` 第 13 行的两个数。第一个数为 0 时用全部观测视电阻率的算术平均值初始化地下单元，为 1 时用各测点的一维 Bostick 结果初始化。第二个数为 TEM 下的 TM 权重。保留第 12 行注释和第 13 行两个数。
+上面的命令使用原手写模型及其同目录的 [inversion_settings.txt](examples/inversion_settings.txt)，当前末行为 `1 0.5`。双击 run.bat 时默认使用 [参数模板](examples/models/lowblock)，生成器优先读模板目录内的 inversion_settings.txt，未提供时写入 `0 0.5`。两套输入的网格与初值各自独立。
+
+求解器读取 `inversion_settings.txt` 第 13 行的两个数。第一个数为 0 时用全部观测视电阻率的算术平均值初始化地下单元，为 1 时用各测点的一维 Bostick 结果初始化。第二个数为 TEM 下的 TM 权重。保留第 12 行注释和第 13 行两个数。
 
 | 第 13 行 | 初始模型 |
 |---|---|
@@ -119,7 +121,7 @@ DrawRes_R2024b
 
 第 i 个频率、第 j 个测点对应的 TE 记录号为 `(i−1)×21+j`，TM 再加 609。文本编辑器实际行号再加 1。例如 1 Hz、x = 0 m 是第 1 个频率第 11 个测点，TE 看第 12 行，TM 看第 621 行。比较拟合时，将同一行预测的后两列与观测的两列分别比较。
 
-## 7. 新版默认输入与原版逐轮实测对比
+## 7. 原手写模型采用均匀初值时与原版的逐轮实测对比
 
 2026-12-18，在独立的 [验证目录](validation/TEM-14-20261218) 连续计算 1 至 14 轮，约用 34 分 30 秒。第 14 轮归档后从外部停止本次测试。计算程序仍按原有 30 轮上限执行。日志保留在 [RMS.txt](validation/TEM-14-20261218/RMS.txt) 和 [time.txt](validation/TEM-14-20261218/time.txt)。本次没有运行 Fortran，也未改动原版输出。
 
