@@ -30,7 +30,7 @@ struct Run {
     Responses responses;
     bool matches(const Model &other) const {
         return model.preserve==other.preserve && (!model.preserve || model.legacy==other.legacy) &&
-               model.input()==other.input() && model.hz==other.hz;
+               model.input()==other.input() && model.hz==other.hz && model.mesh==other.mesh;
     }
 };
 
@@ -40,6 +40,7 @@ public:
     ~Runner();
     void start(Action action, const Model &model,const QByteArray &observed={},InversionOptions options={});
     QString plotProgram() const { return bin+"/plot.exe"; }
+    QString modelProgram() const { return bin+"/modelgen.exe"; }
     void setJobs(QString path) { if(!busy()) jobs=path; }
     bool busy() const { return bool(current); }
     bool canStop() const { return current && !stopped; }

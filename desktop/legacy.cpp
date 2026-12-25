@@ -2,6 +2,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QSet>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -99,7 +100,29 @@ Model Legacy::read(const QString &path) {
                number(attr[i+1][1])>0 && refinement[i+1].size()==2 &&
                refinement[i+1][0].toInt()==i+1 && number(refinement[i+1][1])>0,"区域编号、物性或加密面积无效");
         old.regions<<reg;old.regionLines<<k-1;old.attributes<<attr[i+1];
+        old.forwardAreas<<number(refinement[i+1][1]);
+        if(number(reg[2])>m.elevation) old.airRegion=old.airRegion==0?i+1:-1;
     }
+    auto tag=QString::fromUtf8(old.files["model_refinement.poly"]).section('\n',0,0).simplified().split(' ');
+    old.graded=tag.value(0)=="#" && (tag.value(1)=="MT_STATIONS_V1" || tag.value(1)=="MT_STATIONS_V2");
+    // 以坐标和标记识别三层辅助节点，不依赖行号或分组顺序。无法识别时保留原文件。
+    if(old.graded) old.stationStep=number(tag.value(2));
+    QMap<double,QVector<int>> offsets;
+    for(int i=0;i<n;++i) if(old.points[i][3]=="999") offsets[pts[i].x()]<<i;
+    double step=old.stationStep;
+    if(offsets.size()==m.xs.size()) for(double x:m.xs) {
+        auto ids=offsets.value(x);
+        if(ids.size()!=3) break;
+        std::sort(ids.begin(),ids.end(),[&](int a,int b){return pts[a].y()<pts[b].y();});
+        if(!step) step=pts[ids[0]].y();
+        bool valid=step>0;
+        for(int j=0;j<3;++j)
+            valid &= std::abs(pts[ids[j]].y()-(j+1)*step)<=(old.graded?0.001:1e-6)*step;
+        if(!valid) break;
+        old.stationNodes.append({ids[0],ids[1],ids[2]});
+    }
+    if(old.stationNodes.size()!=m.xs.size()) old.stationNodes.clear();
+    else old.stationStep=step;
     // Only full-width interfaces divide the background. The inner mesh box does not.
     QVector<double> depths;
     for(auto it=horizontal.cbegin();it!=horizontal.cend();++it) {
@@ -155,10 +178,87 @@ Model Legacy::read(const QString &path) {
     for(auto l:m.layers) if(!l.rho) simple=false;
     if(!simple) {m.bodies.clear(); m.layers={{100,0}};}
     old.editable=simple;
+    // 仅对能唯一识别的单层手写模型开放边界移动。由连接关系找 U 形框，不依赖节点或属性编号。
+    if(simple && depths.isEmpty() && old.airRegion>0 && count==3+old.rectangles.size()) {
+        auto ground=[&](int v) {
+            for(int a:graph[v])
+                if(pts[a].x()==pts[v].x() && pts[a].y()==0 && graph[a].size()==3 &&
+                   old.points[a][3]=="0") return a;
+            return -1;
+        };
+        int candidates=0;
+        for(auto it=horizontal.cbegin();it!=horizontal.cend();++it) {
+            for(int a:it.value()) for(int b:graph[a]) {
+                if(pts[b].y()!=it.key() || pts[a].x()>=m.xs.first() || pts[b].x()<=m.xs.last() ||
+                   graph[a].size()!=2 || graph[b].size()!=2) continue;
+                int l=ground(a),r=ground(b);
+                if(l<0 || r<0) continue;
+                ++candidates;
+                old.coreNodes={l,a,b,r};
+                old.originalCore=CoreBounds{pts[a].x(),pts[b].x(),it.key()};
+            }
+        }
+        if(candidates!=1) old.originalCore.reset();
+        if(old.originalCore) {
+            const auto &box=*old.originalCore;
+            for(int i=0;i<count;++i) if(old.materialLayers[i]>=0) {
+                auto p=position(old.regions[i],m.elevation);
+                if(p.x()>box.left && p.x()<box.right && p.y()<box.depth) old.coreRegion=i;
+            }
+            if(old.coreRegion<0 || !old.coreProblem(box).isEmpty()) {
+                old.originalCore.reset();old.coreRegion=-1;
+            }
+        }
+    }
+    // 单层平地旧文件仅移动可唯一识别的六个外框顶点，保留其编号、线段和标记。
+    if(old.originalCore && m.elevation==0) {
+        double air=0;
+        for(auto p:pts) air=std::max(air,-p.y());
+        QSet<QPair<double,double>> expected={{xmin,0},{xmin,base},{xmin,-air},
+                                             {xmax,0},{xmax,base},{xmax,-air}};
+        bool valid=air>0;
+        for(int i=0;i<n;++i) {
+            auto p=pts[i];
+            if(p.x()==xmin || p.x()==xmax || p.y()==base || p.y()==-air)
+                valid &= expected.remove({p.x(),p.y()}) && old.points[i][3]=="0";
+        }
+        if(valid && expected.empty()) old.originalDomain=DomainBounds{xmin,xmax,base,air};
+    }
     Model result=m;
     result.legacy=ptr; result.preserve=true;
+    result.mesh.read(old.source,count);
     auto err=result.problem();ensure(err.isEmpty(),err);
     return result;
+}
+
+QString Legacy::coreProblem(const CoreBounds &box,const MeshSettings &settings) const {
+    if(!originalCore) return "无法唯一识别旧文件内部边界，请切换到按当前参数自适应剖分";
+    double left=box.left,right=box.right,bottom=box.depth;
+    for(const auto &line:edges) {
+        left=std::min({left,line.x1(),line.x2()});
+        right=std::max({right,line.x1(),line.x2()});
+        bottom=std::max({bottom,line.y1(),line.y2()});
+    }
+    if(settings.domain) {
+        const auto &d=*settings.domain;
+        left=d.left;right=d.right;bottom=d.depth;
+        for(const auto &r:regions) {
+            auto p=position(r,original.elevation);
+            if(p.x()<=left || p.x()>=right || p.y()>=bottom || p.y()<=-d.air)
+                return "新外边界越过原文件区域标记，请扩大计算域";
+        }
+    }
+    if(left>=box.left || right<=box.right || bottom<=box.depth)
+        return "内部加密区须在原文件外边界内";
+    if(!settings.stencil) for(auto &p:points) if(p[3]=="999" && position(p,original.elevation).y()>=box.depth)
+        return "内部加密区底部须低于测点辅助节点";
+    for(int i=0;i<regions.size();++i) if(materialLayers[i]>=0) {
+        auto p=position(regions[i],original.elevation);
+        bool inside=p.x()>box.left && p.x()<box.right && p.y()<box.depth;
+        bool outside=p.x()<box.left || p.x()>box.right || p.y()>box.depth;
+        if(i==coreRegion ? !inside : !outside) return "新范围越过旧模型的背景区域标记，请调整范围或切换到自适应剖分";
+    }
+    return {};
 }
 
 QString Legacy::problem(const Model &m) const {
@@ -187,7 +287,7 @@ QString Legacy::problem(const Model &m) const {
 }
 
 // 在文件副本上按原编号写入物性和坐标变化，避免重排区域后破坏属性表与加密设置的对应关系。
-void Legacy::write(const Model &m,const QString &dir) const {
+void Legacy::write(const Model &m,const QString &dir,bool applyMesh) const {
     auto output=files;
     if(m.hz!=original.hz) output["frequency.txt"]=m.frequencyFile();
     if(m.input()!=original.input()) {
@@ -232,6 +332,76 @@ void Legacy::write(const Model &m,const QString &dir) const {
             QString s=QString("# model attributes\n# regions attributes\n%1 3\n# id rho epsilon mu\n").arg(attrs.size());
             for(auto &r:attrs) s+=r.join(' ')+'\n';
             output["model_attribute.poly"]=s.toUtf8();
+        }
+    }
+    if(applyMesh && !m.mesh.empty()) {
+        const bool newStep=m.mesh.stencil && *m.mesh.stencil!=stationStep;
+        const bool newDomain=m.mesh.domain && !(m.mesh.domain==originalDomain);
+        if(newStep || newDomain) {
+            auto issue=m.coreProblem();
+            ensure(issue.isEmpty(),issue);
+            auto lines=QString::fromUtf8(output["2D_model.poly"]).split('\n');
+            if(newDomain) {
+                const auto &from=*originalDomain,&to=*m.mesh.domain;
+                for(int i=0;i<points.size();++i) {
+                    auto p=position(points[i],m.elevation);
+                    if(p.x()!=from.left && p.x()!=from.right) continue;
+                    auto row=points[i];
+                    row[1]=format(p.x()==from.left?to.left:to.right);
+                    if(p.y()==from.depth) row[2]=format(m.elevation-to.depth);
+                    if(p.y()==-from.air) row[2]=format(m.elevation+to.air);
+                    lines[pointLines[i]]=row.join(' ');
+                }
+            }
+            if(newStep) for(const auto &ids:stationNodes) for(int j=0;j<3;++j) {
+                auto row=points[ids[j]];
+                row[2]=format(m.elevation-(j+1)*(*m.mesh.stencil));
+                lines[pointLines[ids[j]]]=row.join(' ');
+            }
+            output["2D_model.poly"]=lines.join('\n').toUtf8();
+        }
+        if(m.mesh.core && !(originalCore==m.mesh.core)) {
+            const auto &box=*m.mesh.core;
+            auto problem=m.coreProblem();
+            ensure(problem.isEmpty(),problem);
+            auto lines=QString::fromUtf8(output["2D_model.poly"]).split('\n');
+            for(int k=0;k<4;++k) {
+                const int id=coreNodes[k];
+                auto point=points[id];
+                point[1]=format(k<2?box.left:box.right);
+                if(k==1 || k==2) point[2]=format(m.elevation-box.depth);
+                lines[pointLines[id]]=point.join(' ');
+            }
+            output["2D_model.poly"]=lines.join('\n').toUtf8();
+        }
+        const bool grade=m.mesh.grade<0?graded:m.mesh.grade==1;
+        QString header=QString::fromUtf8(files["model_refinement.poly"]).section('\n',0,0).trimmed();
+        const bool changeHeader=grade!=graded || (grade && newStep);
+        if(changeHeader) {
+            if(grade) {
+                const double h=m.mesh.stencil.value_or(stationStep);
+                ensure(airRegion>0 && h>0,"无法确定唯一空气区或测点差分间距");
+                header=QString("# MT_STATIONS_V2 %1 %2").arg(format(h)).arg(airRegion);
+            } else header="# parameters for region part refinement";
+        }
+        if(m.mesh.areas.isEmpty()) {
+            // 单独切换测点加密时只替换第一行，保留原区域表的数值文本和注释。
+            if(changeHeader) {
+                auto &rf=output["model_refinement.poly"];
+                rf.replace(0,rf.indexOf('\n'),header.toUtf8());
+            }
+        } else {
+            ensure(m.mesh.areas.size()==regions.size(),"网格设置与原分区不匹配");
+            QString rf=header+'\n'+QString::number(regions.size())+'\n';
+            auto lines=QString::fromUtf8(output["2D_model.poly"]).split('\n');
+            for(int i=0;i<regions.size();++i) {
+                auto row=fields(lines[regionLines[i]]);
+                row[4]=format(m.mesh.areas[i][0]);
+                lines[regionLines[i]]=row.join(' ');
+                rf+=QString::number(i+1)+' '+format(m.mesh.areas[i][1])+'\n';
+            }
+            output["2D_model.poly"]=lines.join('\n').toUtf8();
+            output["model_refinement.poly"]=rf.toUtf8();
         }
     }
     for(auto it=output.cbegin();it!=output.cend();++it) saveFile(dir+'/'+it.key(),it.value());

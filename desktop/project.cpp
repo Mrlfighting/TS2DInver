@@ -14,7 +14,7 @@
 namespace {
 const QRegularExpression id(R"(^[0-9]{8}-[0-9]{6}-[a-f0-9]{8}$)");
 const QRegularExpression revision("^[a-f0-9]{32}$");
-const QRegularExpression parameters(R"(^(2D_model\.(txt|poly)|f\.poly|ts2d-method\.txt|model_(attribute|refinement)\.poly|frequency\.txt|inversion_settings\.txt|observed_data\.txt)$)");
+const QRegularExpression parameters(R"(^(2D_model\.(txt|poly)|f\.poly|ts2d-(method|mesh)\.txt|model_(attribute|refinement)\.poly|frequency\.txt|inversion_settings\.txt|observed_data\.txt)$)");
 const QRegularExpression grid(R"(^(input/)?((forward|inversion)\.(ele|node|neigh)|(x|y|color)_FWD_model\.dat)$)");
 const QRegularExpression output(R"(^(forward\.tmp/(forward\.csv|observed_data\.txt)|output/(forward\.csv|observed_data\.txt|RMS\.txt|time\.txt)|RMS\.txt|time\.txt|input/(r0_obs\.txt|initial_model\.dat|bostick_points\.dat)|[1-9][0-9]{0,9}/(output_resistivity\.vtk|[xy]_INV_model\.dat|color_INV_res\.dat|r0_fwd\.txt|time-iter\.txt))$)");
 // 项目另存、打包和导入共用文件白名单。仅保留可恢复的输入、任务信息和选定的数据，HTML 及 SVG 可按需重建。
@@ -51,11 +51,11 @@ void writeDraft(const QString &dir,const Model &model) {
         bool fixed=false;
         const auto prior=Model::open(draftPath(dir,fixed));
         if(fixed==model.fixed && prior.method==model.method && prior.input()==model.input() &&
-           prior.hz==model.hz && prior.preserve==model.preserve &&
+           prior.hz==model.hz && prior.preserve==model.preserve && prior.mesh==model.mesh &&
            (!model.preserve || prior.legacy->files==model.legacy->files)) return;
     }
     const auto key=QUuid::createUuid().toString(QUuid::Id128);
-    model.write(dir+"/draft/"+key);
+    model.write(dir+"/draft/"+key,true);
     QJsonObject info{{"format","TS2DInver/1"},{"draft",key},{"fixed",model.fixed}};
     const auto bytes=QJsonDocument(info).toJson();
     QSaveFile file(dir+"/project.json");

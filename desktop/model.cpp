@@ -179,6 +179,7 @@ Model Model::read(const QString &dir) {
         m.bodies<<b;
     }
     ensure(in.row==in.rows.size(),"模型文件存在多余的数据行");
+    m.mesh.read(dir,m.regionCount());
     auto err=m.problem(); ensure(err.isEmpty(),err);
     return m;
 }
@@ -278,19 +279,117 @@ QByteArray Model::input(bool geometryOnly) const {
     out.flush();return result;
 }
 bool Model::sameGeometry(const Model &other) const {
-    return preserve==other.preserve && (!preserve || legacy==other.legacy) && input(true)==other.input(true);
+    return preserve==other.preserve && (!preserve || legacy==other.legacy) && mesh==other.mesh &&
+           input(true)==other.input(true);
 }
 QByteArray Model::frequencyFile() const {
     QByteArray f="# MT\n# count\n"+QByteArray::number(hz.size())+"\n# frequencies\n";
     for(double v:hz) f+=QByteArray::number(v,'g',17)+' ';
     return f+"\n# displacement\n0\n";
 }
-void Model::write(const QString &dir) const {
+int Model::regionCount() const {
+    return preserve?legacy->regions.size():3*layers.size()+bodies.size();
+}
+
+// 单独校验内部范围，允许在移动测点或改动地层后重新打开设置修正范围。
+QString Model::coreProblem() const {
+    if(!mesh.core && !mesh.domain && !mesh.stencil) return {};
+    auto core=mesh.core;
+    if(preserve && !core) core=legacy->originalCore;
+    if(mesh.domain) {
+        const auto &d=*mesh.domain;
+        if(!(d.left<d.right && d.depth>0 && d.air>0) || !std::isfinite(float(d.left)) ||
+           !std::isfinite(float(d.right)) || !std::isfinite(float(d.depth)) || !std::isfinite(float(d.air)))
+            return "请检查外围左右边界，地下深度和空气层高度均须为正数";
+        if(preserve && !legacy->originalDomain) return "无法安全移动该文件的外围边界";
+        if(core && (d.left>=core->left || d.right<=core->right || d.depth<=core->depth))
+            return "外围左右边界和底边须在内部加密区之外";
+    }
+    if(mesh.stencil) {
+        const double step=*mesh.stencil;
+        if(!(step>0) || !std::isfinite(float(3*step)) || !(float(step)>0))
+            return "测点辅助节点间距必须是有限正数";
+        if(preserve && (!legacy->originalCore || legacy->stationNodes.isEmpty()))
+            return "无法在该旧模型中安全移动测点辅助节点";
+        if(core && 3*step>=core->depth) return "第三个辅助节点必须位于内部加密区底边以上";
+        if(layers.size()>1 && 3*step>=layers.front().thickness) return "测点辅助节点不能接触或穿过第一层界面";
+        for(const auto &body:bodies) {
+            const auto rect=body.outline().boundingRect();
+            auto x=std::lower_bound(xs.begin(),xs.end(),rect.left());
+            if(x!=xs.end() && *x<=rect.right() && 3*step>=rect.top())
+                return "测点辅助节点不能进入下方异常体的深度范围";
+        }
+    }
+    if(!core) return {};
+    const auto &b=*core;
+    if(!(b.left<b.right && b.depth>0) || !std::isfinite(float(b.left)) ||
+       !std::isfinite(float(b.right)) || !std::isfinite(float(b.depth)))
+        return "内部加密区要求左边界小于右边界，底部深度为正数";
+    if(xs.isEmpty() || b.left>=xs.first() || b.right<=xs.last())
+        return "内部加密区左右边界须位于最外侧测点之外";
+    double depth=0;
+    for(auto layer:layers) depth+=layer.thickness;
+    if(b.depth<=depth) return "内部加密区底部须低于最深地层界面";
+    for(const auto &body:bodies) {
+        auto rect=body.outline().boundingRect();
+        if(b.left>=rect.left() || b.right<=rect.right() || b.depth<=rect.bottom())
+            return "内部加密区须完整包围所有异常体，边界不能相接";
+    }
+    return preserve?legacy->coreProblem(b,mesh):QString();
+}
+
+QByteArray MeshSettings::bytes() const {
+    QByteArray out=QByteArray::number(grade)+" "+QByteArray::number(areas.size())+'\n';
+    for(int i=0;i<areas.size();++i)
+        out+=QByteArray::number(i+1)+" "+QByteArray::number(areas[i][0],'g',17)+" "+
+             QByteArray::number(areas[i][1],'g',17)+'\n';
+    if(core) out+="CORE "+QByteArray::number(core->left,'g',17)+" "+
+                  QByteArray::number(core->right,'g',17)+" "+QByteArray::number(core->depth,'g',17)+'\n';
+    if(domain) out+="DOMAIN "+QByteArray::number(domain->left,'g',17)+" "+
+        QByteArray::number(domain->right,'g',17)+" "+QByteArray::number(domain->depth,'g',17)+" "+
+        QByteArray::number(domain->air,'g',17)+'\n';
+    if(stencil) out+="STENCIL "+QByteArray::number(*stencil,'g',17)+'\n';
+    return out;
+}
+
+void MeshSettings::read(const QString &dir,int regions) {
+    const QString file=dir+"/ts2d-mesh.txt";
+    if(!QFile::exists(file)) return;
+    Records in(file);
+    auto h=in.take(2);
+    bool a=false,b=false;
+    grade=h[0].toInt(&a);
+    int count=h[1].toInt(&b);
+    ensure(a && grade>=-1 && grade<=1 && b && (count==0 || count==regions),"网格设置与当前分区不匹配");
+    areas.clear();
+    for(int i=0;i<count;++i) {
+        auto row=in.take(3);
+        const double inv=num(row[1]),fwd=num(row[2]);
+        ensure(row[0].toInt()==i+1 && inv>0 && fwd>0,"网格区域编号或面积无效");
+        areas.append({inv,fwd});
+    }
+    core.reset();domain.reset();stencil.reset();
+    while(in.row<in.rows.size()) {
+        auto row=in.take(in.columns());
+        if(row.size()==4 && row[0]=="CORE" && !core)
+            core=CoreBounds{num(row[1]),num(row[2]),num(row[3])};
+        else if(row.size()==5 && row[0]=="DOMAIN" && !domain)
+            domain=DomainBounds{num(row[1]),num(row[2]),num(row[3]),num(row[4])};
+        else if(row.size()==2 && row[0]=="STENCIL" && !stencil) stencil=num(row[1]);
+        else ensure(false,"未知、重复或格式有误的网格设置 "+row.join(' '));
+    }
+}
+
+void Model::write(const QString &dir,bool snapshot) const {
     auto err=problem(); ensure(err.isEmpty(),err);
+    err=coreProblem(); ensure(err.isEmpty(),err);
+    ensure(mesh.areas.isEmpty() || mesh.areas.size()==regionCount(),"分区已变化，请重新设置网格面积");
     ensure(QDir().mkpath(dir),"无法创建目录 "+dir);
     // AMT uses the same MT equations. Only the desktop needs this label.
     if(method==Method::AMT) saveFile(dir+"/ts2d-method.txt","AMT\n");
-    if(preserve) { legacy->write(*this,dir);return; }
+    // 项目和任务快照保留原分区及覆盖值，以便重开后能恢复原面积。独立导出的 .poly 直接带上实际约束。
+    if(!mesh.empty() && (!preserve || snapshot)) saveFile(dir+"/ts2d-mesh.txt",mesh.bytes());
+    if(preserve) { legacy->write(*this,dir,!snapshot);return; }
     saveFile(dir+"/2D_model.txt",input());
     saveFile(dir+"/f.poly",frequencyFile());
 }

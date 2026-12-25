@@ -111,6 +111,15 @@ void Plot::section(QPainter &p) {
         l=std::min(l,box.left()); r=std::max(r,box.right());depth=std::max(depth,box.bottom());
     }
     double top=-depth*.16,bottom=depth*1.36;
+    if(!mesh && entire && m.mesh.core) {
+        const auto &b=*m.mesh.core;
+        l=std::min(l,b.left);r=std::max(r,b.right);bottom=std::max(bottom,b.depth);
+    }
+    if(!mesh && entire && m.mesh.domain) {
+        const auto &d=*m.mesh.domain;
+        l=std::min(l,d.left);r=std::max(r,d.right);
+        top=std::min(top,-d.air);bottom=std::max(bottom,d.depth);
+    }
     bool raw=m.preserve && !m.legacy->editable;
     if(raw && entire) for(auto line:m.legacy->edges) {
         l=std::min({l,line.x1(),line.x2()});r=std::max({r,line.x1(),line.x2()});
@@ -143,7 +152,15 @@ void Plot::section(QPainter &p) {
             p.fillRect(QRectF(area.left(),y(a),area.width(),y(b)-y(a)),tint);
             p.setPen(subtle);
             p.drawLine(QPointF(area.left(),y(previous)),QPointF(area.right(),y(previous)));
-            if(!mesh && (b-a)*scale>27) label(p,area.left()+9,y(a)+17,number(m.layers[i].rho)+" Ω·m",Qt::AlignLeft);
+            if(!mesh && (b-a)*scale>27) {
+                const auto text=number(m.layers[i].rho)+" Ω·m";
+                double start=area.left()+9;
+                if(m.mesh.core) {
+                    const double edge=x(m.mesh.core->left);
+                    if(edge>start-6 && edge<start+p.fontMetrics().horizontalAdvance(text)+6) start=edge+8;
+                }
+                label(p,start,y(a)+17,text,Qt::AlignLeft);
+            }
         }
         previous=end;
     }
@@ -176,6 +193,17 @@ void Plot::section(QPainter &p) {
             edges << QLineF(A,B) << QLineF(B,C) << QLineF(C,A);
         }
         p.drawLines(edges);
+    }
+    if(!mesh && m.mesh.domain) {
+        const auto &d=*m.mesh.domain;
+        p.setPen(QPen(QColor("#31547a"),1.6));
+        p.drawRect(QRectF(QPointF(x(d.left),y(-d.air)),QPointF(x(d.right),y(d.depth))));
+    }
+    if(!mesh && m.mesh.core) {
+        const auto &b=*m.mesh.core;
+        p.setPen(QPen(QColor("#00787e"),1.6,Qt::DashLine));
+        p.drawPolyline(QPolygonF{{x(b.left),y(0)},{x(b.left),y(b.depth)},
+                                 {x(b.right),y(b.depth)},{x(b.right),y(0)}});
     }
     p.setPen(QPen(ink,1.4)); p.drawLine(QPointF(area.left(),y(0)),QPointF(area.right(),y(0)));
     p.setRenderHint(QPainter::Antialiasing);

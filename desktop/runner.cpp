@@ -110,7 +110,7 @@ void Runner::start(Action action,const Model &model,const QByteArray &observed,I
         if(action==Action::Invert) ensure(initial.maxIterations>0,"最大迭代次数须为正整数");
         if(action==Action::Invert && initial.bostick)
             ensure(initial.tmWeight>=0 && initial.tmWeight<=1,"TM 权重须在 0 到 1 之间");
-        model.write(root+"/input");
+        model.write(root+"/input",true);
         recordTask(root,action,"running");
         if(action==Action::Invert && !observed.isEmpty()) {
             validateObserved(observed,model);
@@ -127,7 +127,7 @@ void Runner::start(Action action,const Model &model,const QByteArray &observed,I
         const bool solving=action==Action::Forward || action==Action::Invert;
         const bool reuse=solving && (exact || materialOnly) && !meshed->archived &&
             (action!=Action::Invert || QFile::exists(meshed->dir+"/inversion.neigh"));
-        const bool existing=solving && !reuse && model.preserve && model.fixed &&
+        const bool existing=solving && !reuse && model.preserve && model.fixed && model.mesh.empty() &&
             (action!=Action::Invert || QFile::exists(model.legacy->source+"/inversion.neigh")) &&
             model.input(true)==model.legacy->original.input(true) && model.hz==model.legacy->original.hz &&
             QFile::exists(model.legacy->source+"/forward.node");
@@ -138,9 +138,11 @@ void Runner::start(Action action,const Model &model,const QByteArray &observed,I
             auto copy=[&](QString from,QString f){
                 ensure(QFile::copy(from+'/'+f,current->dir+'/'+f),"无法复用 "+f+"，请重新剖分");
             };
-            for(QString f:{"2D_model.poly","model_attribute.poly","model_refinement.poly",
-                           "frequency.txt","inversion_settings.txt"}) copy(source,f);
-            if(model.preserve) log.write("Preserving regional settings\n");
+            if(model.preserve && !model.mesh.empty()) model.legacy->write(model,current->dir,true);
+            else for(QString f:{"2D_model.poly","model_attribute.poly","model_refinement.poly",
+                                "frequency.txt","inversion_settings.txt"}) copy(source,f);
+            if(model.preserve) log.write(model.mesh.empty()?"Preserving regional settings\n":
+                                         "Preserving region IDs with mesh overrides from input/ts2d-mesh.txt\n");
             if(target!=Action::Invert) generated=current;
             if(action==Action::Generate) return finish(true,"模型文件已生成");
             if(reuse || existing) {

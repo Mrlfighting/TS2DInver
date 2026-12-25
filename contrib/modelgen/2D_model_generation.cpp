@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -105,7 +106,7 @@ public:
 struct Point { float x, z; int mark = 0; };
 struct Layer { float rho, thickness; };
 struct Body { float rho; Point seed{}; vector<Point> vertices; };
-struct Region { float x, z, area, rho; double forwardArea = 0; };
+struct Region { float x, z, area, rho; double forwardArea = 0, customArea = 0; };
 struct Edge { int from, to, mark; };
 struct Model {
     vector<double> frequencies; // original precision for frequency.txt
@@ -238,13 +239,62 @@ struct Geometry {
     bool grade = false;
 };
 
-Geometry generate(const Model& m, bool adaptive) {
+struct CoreBounds { float left, right, depth; };
+struct DomainBounds { float left, right, depth, air; };
+struct MeshOverrides {
+    int grade = -1;
+    vector<std::pair<double,double>> areas;
+    std::optional<CoreBounds> core;
+    std::optional<DomainBounds> domain;
+    std::optional<float> stencil;
+};
+
+// 面积表后允许独立指定内框、外框和辅助节点间距。省略的设置仍按原流程计算。
+MeshOverrides readOverrides(const fs::path& input, const Model& m) {
+    MeshOverrides result;
+    auto file=input/"ts2d-mesh.txt";
+    if (!fs::exists(file)) return result;
+    Records in(file);
+    int count;
+    in.read(result.grade,count);
+    require(result.grade>=-1 && result.grade<=1 &&
+            (count==0 || size_t(count)==3*m.layers.size()+m.bodies.size()),
+            "ts2d-mesh.txt: invalid grading flag or region count");
+    for (int i=0;i<count;++i) {
+        int id;
+        double inv,fwd;
+        in.read(id,inv,fwd);
+        require(id==i+1 && inv>0 && fwd>0,
+                in.where()+"expected consecutive region ID and two positive areas");
+        result.areas.emplace_back(inv,fwd);
+    }
+    while (!in.optionalLine("").empty()) {
+        auto key=in.token();
+        if (key=="CORE" && !result.core)
+            result.core=CoreBounds{in.number<float>(),in.number<float>(),in.number<float>()};
+        else if (key=="DOMAIN" && !result.domain)
+            result.domain=DomainBounds{in.number<float>(),in.number<float>(),in.number<float>(),in.number<float>()};
+        else if (key=="STENCIL" && !result.stencil)
+            result.stencil=in.number<float>();
+        else throw std::runtime_error(in.where()+"unknown or repeated mesh setting: "+key);
+        in.end();
+    }
+    in.finish();
+    return result;
+}
+
+Geometry generate(const Model& m, bool adaptive, const MeshOverrides& overrides) {
+    const auto& core=overrides.core;
+    const auto& domain=overrides.domain;
+    require(adaptive || (!core && !domain && !overrides.stencil),
+            "CORE, DOMAIN and STENCIL require adaptive MT geometry");
     // Retain the original skin depth as a lower bound on domain size.
     float rho = m.layers.front().rho;
     for (auto l : m.layers) rho = std::min(rho, l.rho);
     float hz = float(*std::min_element(m.frequencies.begin(), m.frequencies.end()));
     float skin = 503.f * std::sqrt(rho / hz);
     float extent = 10 * skin;
+    float outerLeft=-extent,outerRight=extent,bottomDepth=extent;
     float pad = std::abs(m.surface.front().x - m.surface.back().x) / 4;
     float left = m.surface.front().x - pad, right = m.surface.back().x + pad;
     float space = m.displacement ? 2.f : 10.f;
@@ -271,8 +321,15 @@ Geometry generate(const Model& m, bool adaptive) {
         // Resolve the shortest skin depth without moving the three auxiliary
         // samples into a different layer. Keep the original 10 m upper bound.
         space = std::min(space,float(503.0*std::sqrt(minRho/high)/64));
-        if (m.layers.size()>1)
+        if (overrides.stencil)
+            require(*overrides.stencil>0 && std::isfinite(3*(*overrides.stencil)),
+                    "STENCIL must be positive and finite");
+        if (m.layers.size()>1) {
             space = std::min(space,(m.layers.front().thickness+trough)/4);
+            if (overrides.stencil)
+                require(m.stations.front().z-3*(*overrides.stencil)>-m.layers.front().thickness,
+                        "STENCIL crosses the first layer interface");
+        }
         for (const auto& body : m.bodies) {
             float xmin=body.vertices.front().x, xmax=xmin, roof=body.vertices.front().z;
             for (auto p:body.vertices) {
@@ -280,10 +337,15 @@ Geometry generate(const Model& m, bool adaptive) {
                 xmax=std::max(xmax,p.x);
                 roof=std::max(roof,p.z);
             }
-            for (auto p:m.stations) if (xmin<=p.x && p.x<=xmax && p.z>roof)
+            for (auto p:m.stations) if (xmin<=p.x && p.x<=xmax && p.z>roof) {
                 space=std::min(space,(p.z-roof)/4);
+                if (overrides.stencil)
+                    require(p.z-3*(*overrides.stencil)>roof,
+                            "STENCIL intersects the depth range of an anomaly");
+            }
         }
         require(std::isfinite(space) && space>0, "Invalid station spacing or upper interface");
+        const float materialDepth=depth;
         depth = std::max(depth,3*space-trough);
         coreDepth = std::max(coreDepth,depth+std::max(skin,depth/4));
         ceiling = std::max(ceiling,peak+2*skin);
@@ -294,14 +356,58 @@ Geometry generate(const Model& m, bool adaptive) {
         outerZ = -(coreDepth+extent)/2;
         // Keep the initial mesh manageable for deep interfaces and wide lines.
         scale = std::max({skin,coreDepth/2,(right-left)/3});
+        // 先保留自动尺度和未覆盖的参数。边界变化只需同步移动区域标记和分层端点。
+        outerLeft=-extent;outerRight=extent;bottomDepth=extent;
+        const float surface=m.stations.front().z;
+        if (domain || overrides.stencil)
+            for (auto p:m.surface) require(p.z==surface,"DOMAIN and STENCIL require a level surface");
+        if (domain) {
+            outerLeft=domain->left;outerRight=domain->right;
+            bottomDepth=domain->depth-surface;
+            ceiling=domain->air+surface;
+            require(domain->depth>0 && domain->air>0 && ceiling>peak && std::isfinite(ceiling),
+                    "DOMAIN requires positive underground depth and air height");
+            airZ=(peak+ceiling)/2;
+            require(airZ>peak && airZ<ceiling,"Insufficient space for the air region seed");
+        }
+        if (overrides.stencil) {
+            space=*overrides.stencil;
+            depth=std::max(materialDepth,3*space-trough);
+        }
+        if (core) {
+            // 用户输入相对测线的正深度。生成器以 z=0 为基准，内部底边坐标为 -coreDepth。
+            for (auto p:m.surface)
+                require(p.z==surface,"CORE requires a level surface");
+            left=core->left;
+            right=core->right;
+            coreDepth=core->depth-surface;
+            require(left<m.surface.front().x && right>m.surface.back().x,
+                    "CORE must enclose the entire survey line");
+            require(core->depth>0 && coreDepth>depth,
+                    "CORE bottom must lie below interfaces, anomalies and station nodes");
+            for (const auto& body:m.bodies)
+                for (auto p:body.vertices)
+                    require(left<p.x && p.x<right,"CORE must enclose all anomalies");
+            seedX=(left+right)/2;
+        }
+        if (core || domain || overrides.stencil) {
+            require(outerLeft<left && outerRight>right && bottomDepth>coreDepth && coreDepth>depth,
+                    "Outer boundary must enclose CORE, which must contain all stencil nodes");
+            if (m.layers.size()>1)
+                require(outerLeft+1<left && outerRight-1>right,"No space for layer region seeds");
+            coreZ=-(depth+coreDepth)/2;
+            outerZ=-(coreDepth+bottomDepth)/2;
+            require(-bottomDepth<outerZ && outerZ<-coreDepth && -coreDepth<coreZ && coreZ<-depth,
+                    "CORE bottom leaves insufficient space for region seeds");
+        }
     }
-    require(std::isfinite(extent) && left > -extent && right < extent,
+    require(std::isfinite(extent) && left > outerLeft && right < outerRight,
             "Surface span plus padding exceeds the outer boundary");
     Geometry g;
     g.spacing = space;
     g.grade = adaptive;
-    g.nodes = {{-extent,0}, {-extent,-extent}, {extent,-extent}, {extent,0},
-               {extent,ceiling}, {-extent,ceiling}, {left,0}, {left,-coreDepth},
+    g.nodes = {{outerLeft,0}, {outerLeft,-bottomDepth}, {outerRight,-bottomDepth}, {outerRight,0},
+               {outerRight,ceiling}, {outerLeft,ceiling}, {left,0}, {left,-coreDepth},
                {right,-coreDepth}, {right,0}};
     g.nodes.insert(g.nodes.end(), m.surface.begin(), m.surface.end());
     g.surfaceEnd = g.nodes.size();
@@ -353,12 +459,12 @@ Geometry generate(const Model& m, bool adaptive) {
     for (size_t i = 0; i+1 < m.layers.size(); ++i) {
         depth += m.layers[i].thickness;
         int first = int(g.nodes.size()) + 1;
-        for (float x : {-extent,left,right,extent}) g.nodes.push_back({x,-depth});
+        for (float x : {outerLeft,left,right,outerRight}) g.nodes.push_back({x,-depth});
         for (int j = 0; j < 3; ++j) g.edges.push_back({first+j, first+j+1, 0});
         float r = m.layers[i].rho;
-        g.regions.push_back({-extent+1,1-depth,outer,r});
+        g.regions.push_back({outerLeft+1,1-depth,outer,r});
         g.regions.push_back({m.surface.front().x,1-depth,inner,r});
-        g.regions.push_back({extent-1,1-depth,outer,r});
+        g.regions.push_back({outerRight-1,1-depth,outer,r});
     }
     return g;
 }
@@ -466,8 +572,9 @@ void writeModel(const fs::path& dir, const Geometry& g, bool legacy, bool adapti
         poly << i+1 << ' ' << r.x << ' ' << r.z << ' ';
         if (!legacy) poly << i+1 << ' ';
         // Intel list-directed REAL writes an extra digit in E notation.
-        poly << std::setprecision(r.area >= 1.e7f || r.area < 0.1f ? 8 : 7)
-             << r.area << std::setprecision(7) << '\n';
+        if (r.customArea>0) poly << std::setprecision(17) << r.customArea;
+        else poly << std::setprecision(r.area >= 1.e7f || r.area < 0.1f ? 8 : 7) << r.area;
+        poly << std::setprecision(7) << '\n';
         attr << i+1 << ' ' << r.rho << " 1 1\n";
     }
     poly.close();
@@ -529,7 +636,7 @@ void writeInputs(const fs::path& dest, const Model& m,
     if (g.grade) rf << "# MT_STATIONS_V1 " << std::setprecision(9) << g.spacing << '\n';
     else rf << "# parameters for region part refinement\n";
     rf << g.regions.size() << '\n';
-    rf << std::setprecision(15);
+    rf << std::setprecision(g.regions.front().customArea>0 ? 17 : 15);
     for (size_t i = 0; i < g.regions.size(); ++i) rf << i+1 << ' ' << g.regions[i].forwardArea << '\n';
     rf.close();
     auto settings = output(dest / "inversion_settings.txt");
@@ -542,7 +649,7 @@ void writeInputs(const fs::path& dest, const Model& m,
     settings.close();
 }
 
-void configureAreas(const fs::path& input, const Model& m, Geometry& g) {
+void configureAreas(const fs::path& input, const Model& m, Geometry& g,const MeshOverrides& overrides) {
     // Classic lowblock uses 300/500. Adaptive MT sets tighter interior
     // caps and lets mesh.exe grade the individual parent triangles.
     // The layer triples are left exterior, calculation region, right exterior.
@@ -564,6 +671,14 @@ void configureAreas(const fs::path& input, const Model& m, Geometry& g) {
         }
         rf.finish();
     }
+    // Qt 可覆盖两次剖分的面积上限。测点加密只改变第二次剖分的局部约束，
+    // 所以先按原算法算完各区默认面积，再处理独立开关。
+    if (overrides.grade==1) require(g.grade, "Station grading requires adaptive MT geometry");
+    if (overrides.grade>=0) g.grade=overrides.grade==1;
+    for (size_t i=0;i<overrides.areas.size();++i) {
+        g.regions[i].customArea=overrides.areas[i].first;
+        g.regions[i].forwardArea=overrides.areas[i].second;
+    }
     for (auto r : g.regions)
         require(r.area > 0 && std::isfinite(r.area) && r.forwardArea > 0 && std::isfinite(r.forwardArea),
                 "Invalid region area");
@@ -576,10 +691,11 @@ int generateCase(const fs::path& input, const fs::path& dest, bool legacy, bool 
     Settings settings;
     if (!legacy) settings = readSettings(input, model, simulation);
     bool adaptive = !legacy && !classic && settings.method=="MT" && !model.displacement;
-    auto geometry = generate(model,adaptive);
+    auto overrides=legacy?MeshOverrides{}:readOverrides(input,model);
+    auto geometry = generate(model,adaptive,overrides);
     if (!legacy) {
         checkGeometry(model, geometry);
-        configureAreas(input, model, geometry);
+        configureAreas(input, model, geometry,overrides);
     }
     require(fs::create_directories(dest), "Output directory already exists. Choose a new directory.");
     writeModel(dest, geometry, legacy, adaptive);

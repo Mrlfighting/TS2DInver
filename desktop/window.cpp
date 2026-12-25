@@ -165,6 +165,11 @@ Window::Window(const QString &root)
                 updatePanel();return;
             }
         }
+        if(!draft.mesh.empty() && QMessageBox::question(this,"切换分区",
+           "分区编号将改变。是否清除当前网格设置并采用目标分区的默认设置？")!=QMessageBox::Yes) {
+            updatePanel();return;
+        }
+        draft.mesh={};
         draft.preserve=i==0;draft.fixed=false;
         updatePanel();
     });
@@ -182,6 +187,10 @@ Window::Window(const QString &root)
     connect(vertices,&QPushButton::clicked,this,[edit]{edit(Edit::Vertices);});
     connect(editHz,&QPushButton::clicked,this,[edit]{edit(Edit::Frequency);});
     connect(survey,&QPushButton::clicked,this,[edit]{edit(Edit::Survey);});
+    auto meshSettings=button(left,"网格剖分设置…","meshSettings");
+    connect(meshSettings,&QPushButton::clicked,this,&Window::editMeshSettings);
+    meshSummary=text(left,"");
+    meshSummary->setWordWrap(true);
     left->addStretch();
     panel->setMinimumWidth(300);
     auto scroll=new QScrollArea;scroll->setFrameShape(QFrame::NoFrame);
@@ -303,13 +312,13 @@ void Window::showPage(int i) {
     frequency->setVisible(i>=2);
     mapOptions->setVisible(i==3);
     zoomTools->setVisible(i<2);
-    all->setVisible(i==1 || (draft.preserve && !draft.legacy->editable));
     refresh();
 }
 
 void Window::refresh() {
     if(loading) return;
     const bool raw=draft.preserve && !draft.legacy->editable;
+    all->setVisible(page==1 || (page==0 && (raw || draft.mesh.core || draft.mesh.domain)));
     if(raw) bottom->setText("复杂模型保留原边界，仅支持查看和计算");
     else if(draft.bodies.empty()) bottom->setText("无异常体");
     else {
@@ -335,6 +344,7 @@ void Window::refresh() {
     station->setEnabled(bool(snapshot));frequency->setEnabled(bool(snapshot));
     mapOptions->setEnabled(bool(snapshot));
     auto error=draft.problem();
+    if(error.isEmpty()) error=draft.coreProblem();
     for(auto b:actions) b->setEnabled(!runner.busy() && error.isEmpty());
     bool fine=meshChoice->currentIndex()==0;
     bool stale=snapshot && !snapshot->matches(draft);
@@ -404,6 +414,7 @@ void Window::updateParameter(int i,double v) {
 
 void Window::updatePanel() {
     loading=true;
+    refreshMeshSettings();
     method->setCurrentIndex(draft.method==Method::AMT?1:0);
     const bool raw=draft.preserve && !draft.legacy->editable;
     bool has=!draft.bodies.empty();

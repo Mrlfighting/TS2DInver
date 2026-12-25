@@ -30,18 +30,21 @@ static void vtk(const char* file,int64_t nodes,int64_t cells,LongArray& xy,LongA
 }
 // Optional modelgen header. Keep the original, purely regional behavior
 // for manual files, RMT and previously generated input directories.
-static double station_spacing(const std::string& header) {
+static double station_spacing(const std::string& header,int& airRegion) {
     std::istringstream line(header);
     std::string hash,tag;
     line>>hash>>tag;
-    if(hash!="#" || tag!="MT_STATIONS_V1") return 0;
+    if(hash!="#" || (tag!="MT_STATIONS_V1" && tag!="MT_STATIONS_V2")) return 0;
     double spacing;
     if(!(line>>spacing) || !std::isfinite(spacing) || spacing<=0)
         throw std::runtime_error("Invalid MT station spacing in model_refinement.poly");
+    // V1 的自动模型固定以 1 号区为空气。V2 额外记录手写模型的实际空气区编号。
+    if(tag=="MT_STATIONS_V2" && (!(line>>airRegion) || airRegion<1))
+        throw std::runtime_error("Invalid air region in model_refinement.poly");
     return spacing;
 }
 
-static void grade_areas(const std::string& filename, double spacing,
+static void grade_areas(const std::string& filename, double spacing, int airRegion,
                         const LongArray& cells, int count, R& limits) {
     Input nodes(filename+".1.node");
     int n;
@@ -54,7 +57,7 @@ static void grade_areas(const std::string& filename, double spacing,
     }
     if(stations.empty()) throw std::runtime_error("MT refinement requires marker 99 stations");
     for(int i=1;i<=count;i++) {
-        if(cells(i,5)==1) continue; // air
+        if(cells(i,5)==airRegion) continue;
         double x=0,y=0;
         for(int j=2;j<=4;j++) {
             x+=xy(cells(i,j),2)/3;
@@ -86,8 +89,10 @@ int main() try {
 
     int64_t num_rf,num_ele,num_edge,num_f_ele,num_f_node,num_i_ele,num_i_node;
     Input refinement("model_refinement.poly");
-    double spacing=station_spacing(refinement.line());
+    int airRegion=1;
+    double spacing=station_spacing(refinement.line(),airRegion);
     refinement.read(num_rf);
+    if(spacing>0 && airRegion>num_rf) throw std::runtime_error("Air region outside refinement table");
     R temp1(num_rf,2),mesh_rf(num_rf);
     for(int i=1;i<=num_rf;i++) refinement.list(temp1,2,i);
     for(int i=1;i<=num_rf;i++) mesh_rf(i)=temp1(i,2);
@@ -98,7 +103,7 @@ int main() try {
     ele.close();
     R limits(num_ele);
     for(int i=1;i<=num_ele;i++) limits(i)=mesh_rf(temp(i,5));
-    if(spacing>0) grade_areas(filename,spacing,temp,int(num_ele),limits);
+    if(spacing>0) grade_areas(filename,spacing,airRegion,temp,int(num_ele),limits);
     temp.release();
     auto area=output(filename+".1.area");
     record(area,num_ele);

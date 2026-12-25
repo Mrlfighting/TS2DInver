@@ -51,6 +51,9 @@ private:
     int selected=0;
     bool loading=false;
     void updatePanel();
+    void editMeshSettings();
+    void refreshMeshSettings();
+    QLabel *meshSummary;
     void updateParameter(int i,double v);
     void setModel(Model model,QString name);
     void addMenus();
