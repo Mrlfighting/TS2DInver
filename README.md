@@ -152,7 +152,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\layered.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\lowblock.ps1 -RunDirectory .\validation\TEM-14-20261218
 ~~~
 
-半空间脚本复用基准网格，按原脚本在合成响应写完后结束自己启动的求解进程。层状脚本读取已保留的界面网格，在 MT 模式下比较一维解析解。两项均写入带时间戳的新目录。
+半空间脚本复用基准网格，按原脚本在合成响应写完后结束自己启动的求解进程。层状脚本读取已保留的界面网格，在 MT 模式下比较一维解析解。
+
+临时测试统一使用 `out/tests/`。上述脚本默认按测试名和时间戳创建目录，层状验证的结果位于对应目录的 `layered/run/`。Qt 检查程序按测试名分目录保存截图和任务。正式桌面任务仍在 `out/jobs/`，已归档的验证基准保留在 `validation/`。
 
 lowblock.ps1 仅适用于均匀初值历史输入（末行 `0 0.5`）、相同网格和至少 14 轮完整输出。它复核各轮 RMS，输出相对历史 C++ 地下模型的逐单元相对 L₂，以及与归档 C++ 和 Fortran 的 RMS 差。以归档自身为输入时，模型列是自对照。原版与 C++ 的历史模型差异见 iteration-comparison.csv。
 
@@ -177,7 +179,7 @@ lowblock.ps1 仅适用于均匀初值历史输入（末行 `0 0.5`）、相同�
 
 本机双击 build.cmd 可重新编译。构建使用 x86_64 MinGW-w64、CMake、Ninja、oneMKL LP64 头文件与 DLL，保留原有浮点编译选项。构建过程不会自动运行验证。运行时优先使用随程序提供的 examples 内 DLL。编译器不随便携包分发。
 
-[绘图程序](src/plot) 单独构建为 CMake 目标 `plot`。HTML 模板编译进可执行文件。plot.exe 运行时不需要 MKL、MATLAB、Inkscape、Python、Node.js 或本地服务器。使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\plot.ps1` 仅测试绘图，在 build-plot 下写入独立结果，不启动求解器。
+[绘图程序](src/plot) 单独构建为 CMake 目标 `plot`。HTML 模板编译进可执行文件。plot.exe 运行时不需要 MKL、MATLAB、Inkscape、Python、Node.js 或本地服务器。使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\validation\plot.ps1` 仅测试绘图，在 `out/tests/plot_时间戳/` 写入独立结果，不启动求解器。
 
 本地 Git 主分支为 main。word-15、f90-30 为整理前的历史源码和脚本标签，clean-v1 为本次交付基线。查看差异可在工程根目录执行以下命令。
 

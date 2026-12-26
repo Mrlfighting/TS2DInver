@@ -1,5 +1,6 @@
 // 工作流检查。以默认 lowblock 模板核对模型、网格和独立正演，模板网格数量与手写 lowblock.poly 不同。
 #include "runner.h"
+#include "check_paths.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QTimer>
@@ -34,7 +35,7 @@ int main(int argc,char **argv) try {
         return rho<1e-7 && phase<1e-6;
     };
     if(argc==3) return compare(readResponses(QString::fromLocal8Bit(argv[2]),original))?0:1;
-    Runner runner(bin,root+"/out/checks");
+    Runner runner(bin,checkDirectory("workflow"));
     int test=0;
     Model changed=original;
     changed.bodies[0].depth=600;

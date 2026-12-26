@@ -1,6 +1,7 @@
 // 用已有 forward.csv 离屏检查正演曲线与拟断面的联动，避免重复运行求解器。
 // Offline checks of the two views. This executable never starts the solver.
 #include "window.h"
+#include "check_paths.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -20,12 +21,13 @@ int main(int argc,char **argv) try {
     app.setStyle("Fusion"); app.setFont(QFont("Microsoft YaHei UI",10));
     const auto root=QDir::cleanPath(app.applicationDirPath()+"/../..");
     ensure(argc>=2,"ResponseCheck <lowblock/output/forward.csv> [other/output/forward.csv ...]");
+    const auto screenshots=checkDirectory("response");
     Window w(root);
     w.setAttribute(Qt::WA_DontShowOnScreen);
     w.resize(1200,790);w.show();
     auto capture=[&](QString name) {
         app.processEvents();
-        ensure(w.grab().save(root+"/out/"+name+".png"),"Screenshot failed");
+        ensure(w.grab().save(screenshots+"/"+name+".png"),"Screenshot failed");
     };
     auto click=[&](const QString &text){
         for(auto button:w.findChildren<QPushButton*>())
@@ -43,7 +45,7 @@ int main(int argc,char **argv) try {
     const auto csv=app.arguments()[1];
     auto m=Model::read(root+"/examples/models/lowblock");
     auto rows=readResponses(csv,m);
-    QTemporaryDir dir(root+"/out/checks-XXXXXX");
+    QTemporaryDir dir(screenshots+"/case-XXXXXX");
     ensure(dir.isValid(),"Workspace");
     m.method=Method::AMT;
     m.write(dir.path());

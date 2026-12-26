@@ -13,6 +13,7 @@ class QProgressBar;
 class Window : public QMainWindow {
 public:
     explicit Window(const QString &root);
+    Window(const QString &root,const QString &jobs);
     void openResult(const QString &csv);
 protected:
     void closeEvent(QCloseEvent *event) override;

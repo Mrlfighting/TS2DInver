@@ -1,6 +1,7 @@
 // 离屏操作实际窗口和计算程序，检查从模型编辑到结果显示的界面流程。
 // Exercise the actual widgets and solver without a visible window.
 #include "window.h"
+#include "check_paths.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -20,7 +21,8 @@ int main(int argc,char **argv) try {
     app.setStyle("Fusion");
     app.setFont(QFont("Microsoft YaHei UI",10));
     QString root=QDir::cleanPath(app.applicationDirPath()+"/../..");
-    Window w(root);
+    const auto output=checkDirectory("window");
+    Window w(root,output+"/jobs");
     w.setAttribute(Qt::WA_DontShowOnScreen);
     w.show();
     auto click=[&](QString name) {
@@ -30,7 +32,7 @@ int main(int argc,char **argv) try {
     };
     auto capture=[&](QString name) {
         app.processEvents();
-        ensure(w.grab().save(root+"/out/"+name+".png"),"Screenshot failed");
+        ensure(w.grab().save(output+"/"+name+".png"),"Screenshot failed");
     };
     auto state=w.findChild<QLabel*>("state");
     auto depth=w.findChild<QDoubleSpinBox*>("parameter4");
@@ -68,7 +70,7 @@ int main(int argc,char **argv) try {
         auto grid=dialog->findChild<QTableWidget*>();
         if(!grid || grid->rowCount()!=29) {dialog->reject();return;}
         grid->item(0,0)->setText("0.5");
-        dialog->grab().save(root+"/out/frequency.png");
+        dialog->grab().save(output+"/frequency.png");
         for(auto b:dialog->findChildren<QPushButton*>()) if(b->text()=="应用") {
             b->click();edited=true;return;
         }

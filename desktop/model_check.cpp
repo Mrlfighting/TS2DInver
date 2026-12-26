@@ -1,5 +1,6 @@
 // 模型读写与几何校验测试，覆盖多种异常体、层界面和历史模型的兼容性。
 #include "legacy.h"
+#include "check_paths.h"
 #include "runner.h"
 #include "tables.h"
 #include <QtCore/private/qzipwriter_p.h>
@@ -12,8 +13,7 @@
 int main(int argc,char **argv) try {
     QCoreApplication app(argc,argv);
     QString root=QDir::cleanPath(app.applicationDirPath()+"/../..");
-    auto bin=root+"/examples",out=root+"/out/checks/"+QUuid::createUuid().toString(QUuid::Id128);
-    ensure(QDir().mkpath(out),"check directory");
+    auto bin=root+"/examples",out=checkDirectory("model/"+QUuid::createUuid().toString(QUuid::Id128));
     Runner runner(bin,out);
     auto execute=[&](Action action,Model m) {
         QEventLoop loop;bool end=false,pass=false;QString error;

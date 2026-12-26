@@ -1,5 +1,5 @@
 # Reuse the archived mesh, launch the release binary only in new case folders.
-param([string]$Destination=(Join-Path $PSScriptRoot ('halfspace-'+(Get-Date -Format yyyyMMdd-HHmmss))))
+param([string]$Destination=(Join-Path $PSScriptRoot ('..\out\tests\halfspace_'+(Get-Date -Format yyyyMMdd_HHmmss_fff))))
 $ErrorActionPreference='Stop'
 $inputDir=Join-Path $PSScriptRoot 'TEM-14-20261218\input'
 $bin=Join-Path (Split-Path $PSScriptRoot -Parent) 'examples'

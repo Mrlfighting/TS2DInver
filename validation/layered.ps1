@@ -12,7 +12,16 @@ foreach($mesh in 'layers','medium','fine'){
     }
 }
 if(!(Test-Path -LiteralPath "$PSScriptRoot\TEM-14-20261218\input\frequency.txt")){throw 'Missing archived frequencies'}
-$job=(New-Item -ItemType Directory -Path "$root\run_$(Get-Date -Format yyyyMMdd_HHmmss_fff)").FullName
+# Preserve grid.exe's relative input paths ../conforming and ../../TEM-14-20261218.
+$test=(New-Item -ItemType Directory -Path "$PSScriptRoot\..\out\tests\layered_$(Get-Date -Format yyyyMMdd_HHmmss_fff)").FullName
+$job=(New-Item -ItemType Directory -Path "$test\layered\run").FullName
+New-Item -ItemType Directory -Path "$test\layered\conforming","$test\TEM-14-20261218\input" | Out-Null
+foreach($mesh in 'layers','medium','fine'){
+    foreach($ext in 'node','ele'){
+        Copy-Item -LiteralPath "$root\conforming\$mesh.1.$ext" -Destination "$test\layered\conforming"
+    }
+}
+Copy-Item -LiteralPath "$PSScriptRoot\TEM-14-20261218\input\frequency.txt" -Destination "$test\TEM-14-20261218\input"
 $savedPath=$env:PATH
 Push-Location -LiteralPath $job
 try {

@@ -60,9 +60,12 @@ QLabel *text(QBoxLayout *row,QString title,QString name="muted") {
 }
 }
 
-Window::Window(const QString &root)
-    :runner(root+"/examples",root+"/out/jobs"),
-     temporaryJobs(root+"/out/jobs"),defaults(Model::read(root+"/examples/models/lowblock")), draft(defaults) {
+Window::Window(const QString &root):Window(root,root+"/out/jobs") {}
+
+// 离屏检查传入独立的任务目录，正常启动仍使用 out/jobs。
+Window::Window(const QString &root,const QString &jobs)
+    :runner(root+"/examples",jobs),
+     temporaryJobs(jobs),defaults(Model::read(root+"/examples/models/lowblock")), draft(defaults) {
     setWindowTitle("TS2DInver   ·   lowblock   |   MT");
     resize(QSize(1210,785).boundedTo(screen()->availableGeometry().size()-QSize(28,56)));
     auto base=new QWidget;

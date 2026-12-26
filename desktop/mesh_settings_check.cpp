@@ -1,5 +1,6 @@
 // 只运行真实的建模和剖分程序。检查区域编号、两次面积上限、自动加密及项目往返。
 #include "window.h"
+#include "check_paths.h"
 #include "legacy.h"
 #include <QApplication>
 #include <QCheckBox>
@@ -18,7 +19,7 @@ int main(int argc,char **argv) try {
     app.setStyle("Fusion");
     app.setFont(QFont("Microsoft YaHei UI",10));
     const auto bin=QDir::cleanPath(app.applicationDirPath()+"/../../examples");
-    QTemporaryDir tmp;
+    QTemporaryDir tmp(checkDirectory("mesh")+"/case-XXXXXX");
     ensure(tmp.isValid(),"No test directory");
     const auto root=tmp.path();
     auto model=Model::read(bin+"/models/lowblock");

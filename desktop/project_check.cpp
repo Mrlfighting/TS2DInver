@@ -1,5 +1,6 @@
 // 项目工作流回归测试。在临时目录用 TaskStub 控制输出时序，调用真实 plot.exe 验证停止、补画和项目打包恢复。
 #include "window.h"
+#include "check_paths.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
@@ -63,7 +64,8 @@ int main(int argc,char **argv) try {
     ensure(argc==2,"Pass the lowblock case directory containing a previous forward.csv");
     const auto fixture=QFileInfo(app.arguments()[1]).absoluteFilePath();
     const auto bin=app.applicationDirPath();
-    QTemporaryDir local(bin+"/../test project-XXXXXX"),remote;
+    const auto tests=checkDirectory("project");
+    QTemporaryDir local(tests+"/test project-XXXXXX"),remote(tests+"/import-XXXXXX");
     ensure(local.isValid() && remote.isValid(),"No temporary directory");
     const auto root=local.path(),fake=root+"/examples";
     const auto log=root+"/test-rms.txt";
