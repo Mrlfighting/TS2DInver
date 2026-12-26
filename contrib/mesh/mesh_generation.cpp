@@ -1,3 +1,5 @@
+// mesh.exe 先用 Triangle 生成反演网格和邻接表，再依据区域加密约束细分出嵌套正演网格。
+// 求解器从 .node 读取完整坐标。两个展示用 VTK 沿用原网格程序的整数坐标。
 // mesh_generation.f90 — Triangle two-pass mesh, separate executable.
 #include "runtime.h"
 #include <process.h>
@@ -26,6 +28,53 @@ static void vtk(const char* file,int64_t nodes,int64_t cells,LongArray& xy,LongA
     out<<"SCALARS model-grid int 1\nLOOKUP_TABLE default\n";
     for(int i=1;i<=cells;i++) record(out,elements(i,5));
 }
+// Optional modelgen header. Keep the original, purely regional behavior
+// for manual files, RMT and previously generated input directories.
+static double station_spacing(const std::string& header,int& airRegion) {
+    std::istringstream line(header);
+    std::string hash,tag;
+    line>>hash>>tag;
+    if(hash!="#" || (tag!="MT_STATIONS_V1" && tag!="MT_STATIONS_V2")) return 0;
+    double spacing;
+    if(!(line>>spacing) || !std::isfinite(spacing) || spacing<=0)
+        throw std::runtime_error("Invalid MT station spacing in model_refinement.poly");
+    // V1 的自动模型固定以 1 号区为空气。V2 额外记录手写模型的实际空气区编号。
+    if(tag=="MT_STATIONS_V2" && (!(line>>airRegion) || airRegion<1))
+        throw std::runtime_error("Invalid air region in model_refinement.poly");
+    return spacing;
+}
+
+static void grade_areas(const std::string& filename, double spacing, int airRegion,
+                        const LongArray& cells, int count, R& limits) {
+    Input nodes(filename+".1.node");
+    int n;
+    nodes.read(n);
+    R xy(n,4);
+    std::vector<int> stations;
+    for(int i=1;i<=n;i++) {
+        nodes.list(xy,4,i);
+        if(xy(i,4)==99) stations.push_back(i);
+    }
+    if(stations.empty()) throw std::runtime_error("MT refinement requires marker 99 stations");
+    for(int i=1;i<=count;i++) {
+        if(cells(i,5)==airRegion) continue;
+        double x=0,y=0;
+        for(int j=2;j<=4;j++) {
+            x+=xy(cells(i,j),2)/3;
+            y+=xy(cells(i,j),3)/3;
+        }
+        double d2=std::numeric_limits<double>::max();
+        for(int k:stations) {
+            double dx=x-xy(k,2),dy=y-xy(k,3);
+            d2=std::min(d2,dx*dx+dy*dy);
+        }
+        // Edge-length target at the parent centroid. Increase resolution
+        // near the stencil, then relax linearly to the regional area cap.
+        double side=1.5*spacing+0.20*std::sqrt(d2);
+        limits(i)=std::min(limits(i),std::sqrt(3.)*side*side/4);
+    }
+}
+
 int main() try {
     std::string filename;
     std::cout<<"Please input model filename:\n";
@@ -40,20 +89,25 @@ int main() try {
 
     int64_t num_rf,num_ele,num_edge,num_f_ele,num_f_node,num_i_ele,num_i_node;
     Input refinement("model_refinement.poly");
-    refinement.skip(); refinement.read(num_rf);
+    int airRegion=1;
+    double spacing=station_spacing(refinement.line(),airRegion);
+    refinement.read(num_rf);
+    if(spacing>0 && airRegion>num_rf) throw std::runtime_error("Air region outside refinement table");
     R temp1(num_rf,2),mesh_rf(num_rf);
     for(int i=1;i<=num_rf;i++) refinement.list(temp1,2,i);
     for(int i=1;i<=num_rf;i++) mesh_rf(i)=temp1(i,2);
     temp1.release();
     Input ele(filename+".1.ele"); ele.read(num_ele);
-    LongArray temp(num_ele,5),element_attribute(num_ele);
+    LongArray temp(num_ele,5);
     for(int i=1;i<=num_ele;i++) ele.list(temp,5,i);
     ele.close();
-    for(int i=1;i<=num_ele;i++) element_attribute(i)=temp(i,5);
+    R limits(num_ele);
+    for(int i=1;i<=num_ele;i++) limits(i)=mesh_rf(temp(i,5));
+    if(spacing>0) grade_areas(filename,spacing,airRegion,temp,int(num_ele),limits);
     temp.release();
     auto area=output(filename+".1.area");
     record(area,num_ele);
-    for(int i=1;i<=num_ele;i++) record(area,i,mesh_rf(element_attribute(i)));
+    for(int i=1;i<=num_ele;i++) record(area,i,limits(i));
     area.close();
 
     Input edge(filename+".1.edge"); edge.read(num_edge);

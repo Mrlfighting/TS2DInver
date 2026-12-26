@@ -1,6 +1,7 @@
 #include "runtime.h"
 #include <windows.h>
 
+// 将 Windows 进程的内核时间和用户时间相加并换算为秒。多线程累计 CPU 时间可超过实际等待时间。
 double f90::cpu_time() {
     FILETIME created,exited,kernel,user;
     if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))

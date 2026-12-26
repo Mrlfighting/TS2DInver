@@ -20,6 +20,8 @@ using namespace preprocess1;
 
 namespace postprocess1 {
 
+// 沿每个测点的四个垂向节点计算互补场，由电磁场比值得到两种极化的视电阻率和相位。
+// 沿用 atan(虚部/实部) 的相位约定，输出单位为度。灵敏度计算还会读取测点处的互补场。
 // F_postprocess.f90:16
 void postprocess(double freq, f90::C& solution_u_TE, f90::C& solution_u_TM) {
     int j{};

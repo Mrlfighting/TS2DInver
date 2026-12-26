@@ -31,6 +31,8 @@ using namespace element_partial1;
 
 namespace inversion_equation1 {
 
+// 由灵敏度 J、数据权重 Cd 和模型矩阵 Cm 建立反演方程。m 为反演单元数，n 为包含可选相位的方程数据量。
+// 按原次序形成 Jᵀ·Cd·Cd·J，加入 λ·Cm 和对角阻尼 100λ。DSYSV 覆写右端项，解作为对数模型增量返回。
 // I_inversion_equation.f90:20
 void Gauss_Newton(double& lmd, f90::R& sensitivity, f90::R& Cd, f90::R& Cm, f90::R& delta_m) {
     int m{};

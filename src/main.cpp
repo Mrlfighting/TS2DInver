@@ -1,3 +1,5 @@
+// iag.exe 的反演入口。预处理提供观测值、初始模型和首次预测，之后每轮重建权重及灵敏度。
+// 命令行只设置循环次数。先更新反演单元电阻率，再映射到正演网格，重新计算响应并记录 RMS。
 // main.f90 — original procedure order and one-based indices.
 #include "mesh_info.h"
 #include "F_matrix_csr.h"
@@ -14,6 +16,8 @@
 #include "I_inversion_equation.h"
 #include "output.h"
 #include "mkl_adapter.h"
+#include <charconv>
+#include <string_view>
 
 using namespace f90;
 using namespace constant1;
@@ -33,7 +37,7 @@ using namespace inversion_equation1;
 using namespace output1;
 
 // main.f90:1
-int main() try {
+int main(int argc,char** argv) try {
     int i{};
     int j{};
     double time_begain{};
@@ -47,7 +51,17 @@ int main() try {
     set_lp64();
     time_begain=cpu_time();
     iter_time=0;
-    iter_max=30; // main.f90:28
+    // 不带参数的 run.bat 走此默认值。Qt 在 desktop/runner.h 定义表单默认值，启动时显式传参。
+    iter_max=15; // Default for command-line runs, matching the Qt dialog.
+    if(argc!=1) {
+        if(argc!=3 || std::string_view(argv[1])!="--max-iterations")
+            throw std::invalid_argument("Usage: iag.exe [--max-iterations N]");
+        const std::string_view value=argv[2];
+        const auto end=value.data()+value.size();
+        const auto parsed=std::from_chars(value.data(),end,iter_max);
+        if(parsed.ec!=std::errc{} || parsed.ptr!=end || iter_max<1)
+            throw std::invalid_argument("Maximum iterations must be a positive integer");
+    }
     lmd=10.0;
     inversion_preprocess();
     while(iter_time<iter_max) {
@@ -73,6 +87,7 @@ int main() try {
             Cm.release();
             sensitivity_TEM.release();
         }
+        // 本轮 Gauss_Newton 已使用当前 λ。这里的衰减只影响下一轮，保留原默认 REAL 的舍入。
         if(lmd>double(0.01f)) {
             lmd=lmd*double(0.7f); // main.f90:58, default REAL
         }
@@ -176,6 +191,7 @@ int main() try {
         file22=output("time-iter.txt",true);
         record(file22,"After this iteration,Time of operation was",inversion_time," seconds");
         file22.close();
+        // 这一轮的模型、响应和 RMS 均已关闭。Qt 用最后归档的计时文件判断手动停止后能展示到哪一轮。
         move_file("time-iter.txt",filename);
     }
 

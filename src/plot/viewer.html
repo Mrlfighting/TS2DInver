@@ -119,6 +119,7 @@ footer{padding:14px 2px 24px}
 </main>
 <script>
 'use strict';
+// 生成预览时由 plot.cpp 嵌入数据。frames 可含第 0 帧初始模型，最小 RMS 仅在正轮次中选择。
 const data=/*PLOT_DATA*/;
 const el=id=>document.getElementById(id);
 const {frames,meshes}=data;

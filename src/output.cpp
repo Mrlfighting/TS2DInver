@@ -26,6 +26,7 @@ using namespace postprocess1;
 
 namespace output1 {
 
+// 可选诊断输出。追加 Cd 的前 number_obsdata 个对角元和完整 Cm，默认迭代流程未调用。
 // output.f90:10
 void output_CdCm() {
     int i{};
@@ -46,6 +47,7 @@ void output_CdCm() {
     file111.close();
 }
 
+// 写出全网格 VTK 和绘图范围内的三份 DAT。坐标与电阻率必须按同一单元顺序输出，绘图程序按行配对。
 // output.f90:25
 void output_resistivity() {
     int i{};

@@ -8,6 +8,8 @@ using namespace mesh_info1;
 
 namespace matrix_csr1 {
 
+// 从三角形连接表生成唯一的一基上三角 CSR 结构，TE 和 TM 共用行指针与列号。
+// 此过程会就地排序传入的连接表。调用方应保留原局部顶点顺序，以便后续计算有向面积。
 // F_matrix_csr.f90:24
 void matrix_change(int matrix0_row, int matrix0_col, f90::I& matrix0, int matrix1_row, int& size_csr_value, f90::C& csr_value_TE, f90::C& csr_value_TM, f90::I& csr_row, f90::I& csr_col) {
     int i{};

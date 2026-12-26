@@ -7,6 +7,7 @@
 #include <mkl_lapack.h>
 #include <mkl_service.h>
 
+// 统一对接 oneMKL LP64。调用方负责矩阵维度、列主序和 PARDISO 句柄生命周期，索引与 MKL_INT 均为 32 位。
 namespace f90 {
 static_assert(sizeof(MKL_INT)==4);
 inline void set_lp64() {
@@ -28,6 +29,7 @@ inline void gemv(char t,int m,int n,double alpha,R& a,int lda,R& x,int incx,doub
 inline void complex_gemv(char t,int m,int n,Z alpha,C& a,int lda,C& x,int incx,Z beta,C& y,int incy) {
     ZGEMV(&t,&m,&n,&alpha,a.data(),&lda,x.data(),&incx,&beta,y.data(),&incy);
 }
+// 灵敏度公式使用不取共轭的复数点积。ZDOTC 会改变结果。
 inline Z dotu(int n,C& x,int incx,C& y,int incy) {
     Z result;
     cblas_zdotu_sub(n,x.data(),incx,y.data(),incy,&result);

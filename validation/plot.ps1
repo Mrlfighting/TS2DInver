@@ -4,7 +4,7 @@ param([string]$Plot, [string]$BostickRun)
 $ErrorActionPreference = 'Stop'
 if (!$Plot) { $Plot = "$PSScriptRoot\..\examples\plot.exe" }
 $exe = (Resolve-Path -LiteralPath $Plot).Path
-$root = (New-Item -ItemType Directory -Path "$PSScriptRoot\..\build-plot\check_$(Get-Date -Format yyyyMMdd_HHmmss_fff)").FullName
+$root = (New-Item -ItemType Directory -Path "$PSScriptRoot\..\out\tests\plot_$(Get-Date -Format yyyyMMdd_HHmmss_fff)").FullName
 
 function Test-PlotArchive($Case, $Count, $Best, $source) {
     $out = Join-Path $root $Case

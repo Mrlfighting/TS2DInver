@@ -8,6 +8,7 @@ using namespace mesh_info1;
 
 namespace element_analysis1 {
 
+// 由三个顶点的坐标和有向面积得到 3×3 梯度矩阵。局部行列按三角形顶点编号排列。
 // F_element_analysis.f90:10
 void K1E33(int element, f90::R& K1E) {
     double a1{};
@@ -38,6 +39,7 @@ void K1E33(int element, f90::R& K1E) {
     return;
 }
 
+// 同一单元的质量矩阵。对角元为面积的 1/6，非对角元为 1/12，供系统装配和偏导计算共用。
 // F_element_analysis.f90:39
 void K2E33(int element, f90::R& K2E) {
     double a1{};

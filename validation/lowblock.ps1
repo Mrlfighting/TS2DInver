@@ -74,6 +74,6 @@ $result=foreach($t in 1..14){
         RunVsFortranRmsAbs=[Math]::Abs($value-[double]$stored.FortranRMS)
         RunVsCppGroundRelL2=[Math]::Sqrt($ss/$norm)}
 }
-$dest=(New-Item -ItemType Directory -Path "$PSScriptRoot\lowblock-check_$(Get-Date -Format yyyyMMdd_HHmmss_fff)").FullName
+$dest=(New-Item -ItemType Directory -Path "$PSScriptRoot\..\out\tests\lowblock_$(Get-Date -Format yyyyMMdd_HHmmss_fff)").FullName
 $result |Export-Csv -LiteralPath "$dest\comparison.csv" -Encoding UTF8 -NoTypeInformation
 Write-Output "Saved to $dest\comparison.csv"

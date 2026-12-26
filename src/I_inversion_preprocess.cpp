@@ -23,6 +23,8 @@ using namespace postprocess1;
 
 namespace inversion_preprocess1 {
 
+// 准备反演所需的观测数组、网格和初始模型，完成第一次正演并写出初始 RMS。
+// TEM 观测先存全部 TE，再存全部 TM。每组按频率分块，块内按测点排列，须与 Jacobian 的行序一致。
 // I_inversion_preprocess.f90:23
 void inversion_preprocess() {
     int i{};
@@ -293,6 +295,7 @@ void inversion_preprocess() {
         file21.close();
     }
 
+    // 一维 Bostick 仅用于初值。TEM 先将同频率、同测点的两种极化按 TM 权重组合，再由相位和视电阻率求深度及电阻率。
     // test/src/I_inversion_preprocess.f90:325-346. The observations use degrees.
     if(flag_initial_model==1) {
         if(flag_mode=="TEM") {
@@ -321,6 +324,8 @@ void inversion_preprocess() {
 
         // Restore test/src:349-391, also active in test/new src:338-380.
         // Inclusive intervals and full scans preserve the last matching assignment.
+        // 用前两个测点的间距划分水平区间，按单元中心深度沿原频率序列插值。
+        // 相邻闭区间可能同时命中，后一次赋值生效，提前退出会改变分区边界上的初值。
         measurepoint_space=FWD_node_XY(surface_node(2),1)-FWD_node_XY(surface_node(1),1);
         for(i=1; i<=INV_number_element; ++i) {
             if(INV_element_attribute(i,1)<double(1.0e+10f)) {
@@ -434,6 +439,7 @@ void inversion_preprocess() {
         pha_surface_TM.release();
     }
 
+    // 联合反演的初始 RMS 沿用预测值 log10 与观测值自然对数的组合。迭代后 RMS 在 main.cpp 单独计算。
     RMS0=0.0;
     if(flag_res_pha==0) {
         for(i=1; i<=number_obsdata; ++i) {
@@ -454,6 +460,7 @@ void inversion_preprocess() {
     file20.close();
 }
 
+// 原程序的高斯噪声生成过程。R 是按引用更新的序列状态，A 接收 N 个样本。
 // I_inversion_preprocess.f90:378
 void NGRNS(double U, double G, double& R, int N, f90::R& A) {
     int I{};
